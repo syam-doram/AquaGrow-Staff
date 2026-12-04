@@ -56,7 +56,7 @@ const HarvestDraft: React.FC = () => {
     const t = setTimeout(async () => {
       setFarmersLoading(true);
       try {
-        const { data } = await api.get<Farmer[]>('/farmers', { params: { q: farmerQuery } });
+        const { data } = await api.get<Farmer[]>('/shop/farmers', { params: { q: farmerQuery } });
         setFarmers(Array.isArray(data) ? data : []);
         setShowDropdown(true);
       } catch {

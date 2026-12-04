@@ -1,10 +1,12 @@
 import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { Fish, Mail, Lock, Eye, EyeOff, Loader2, AlertCircle } from 'lucide-react';
+import { Fish, Mail, Lock, Eye, EyeOff, Loader2, AlertCircle, Languages } from 'lucide-react';
+import { useStaffI18n } from '../i18n/staffLabels';
 
 const Login: React.FC = () => {
   const { login } = useAuth();
+  const { lang, setLang, t } = useStaffI18n();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -31,13 +33,23 @@ const Login: React.FC = () => {
   return (
     <div className="min-h-screen bg-gradient-to-br from-zinc-950 via-zinc-900 to-emerald-950 flex items-center justify-center p-4">
       <div className="w-full max-w-sm">
+        <div className="flex justify-end mb-3">
+          <button
+            type="button"
+            onClick={() => setLang(lang === 'en' ? 'te' : 'en')}
+            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300"
+          >
+            <Languages size={13} className="text-emerald-400" />
+            {lang === 'en' ? 'తెలుగు' : 'English'}
+          </button>
+        </div>
         {/* Brand */}
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-emerald-500 to-emerald-700 shadow-xl shadow-emerald-500/30 mb-4">
             <Fish size={30} className="text-white" />
           </div>
-          <h1 className="text-2xl font-bold text-white tracking-tight">AquaGrow Staff</h1>
-          <p className="text-zinc-400 text-sm mt-1">Sign in to your staff account</p>
+          <h1 className="text-xl font-bold text-white tracking-tight">{t('brandName')}</h1>
+          <p className="text-emerald-400 text-xs uppercase tracking-widest mt-1">{t('brandSub')}</p>
         </div>
 
         {/* Card */}

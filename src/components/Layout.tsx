@@ -1,36 +1,39 @@
-﻿import React, { useState } from 'react';
+import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth, canStock, canBill, canClose, isManager } from '../context/AuthContext';
 import {
-  LayoutDashboard, PackagePlus, ShoppingCart, Package,
+  LayoutDashboard, PackagePlus, Package,
   CreditCard, ClipboardCheck, Sprout, FileText, LogOut,
-  Fish, Menu, X, ChevronRight, Users, ReceiptText, IndianRupee,
+  Fish, Menu, X, ChevronRight, Users, ReceiptText, IndianRupee, Banknote, Languages,
 } from 'lucide-react';
+import { StaffLabelKey, useStaffI18n } from '../i18n/staffLabels';
 
 interface NavItem {
   path: string;
-  label: string;
+  labelKey: StaffLabelKey;
   icon: React.FC<any>;
   show: (role: string) => boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { path: '/',               label: 'Dashboard',        icon: LayoutDashboard, show: () => true },
-  { path: '/stock-inward',   label: 'Stock Inward',     icon: PackagePlus,     show: canStock },
-  { path: '/products',       label: 'Products',         icon: Package,         show: () => true },
-  { path: '/invoice',        label: 'Create Bill',      icon: ShoppingCart,    show: canBill },
-  { path: '/sales-bills',    label: 'Sales Bills',      icon: ReceiptText,     show: canBill },
-  { path: '/cultures',       label: 'Culture Cycles',   icon: Sprout,          show: () => true },
-  { path: '/credit',         label: 'Credit Collection',icon: IndianRupee,     show: canBill },
-  { path: '/payments',       label: 'Payments',         icon: CreditCard,      show: canBill },
-  { path: '/farmers',        label: 'Farmer Register',  icon: Users,           show: () => true },
-  { path: '/day-close',      label: 'Day Close',        icon: ClipboardCheck,  show: canClose },
-  { path: '/harvest-draft',  label: 'Harvest Draft',    icon: Sprout,          show: isManager },
-  { path: '/statement',      label: 'Statement',        icon: FileText,        show: isManager },
+  { path: '/',               labelKey: 'navDashboard',        icon: LayoutDashboard, show: () => true },
+  { path: '/invoice/cash',   labelKey: 'navCashBilling',      icon: Banknote,        show: canBill },
+  { path: '/invoice/credit', labelKey: 'navCreditBilling',    icon: CreditCard,      show: canBill },
+  { path: '/sales-bills',    labelKey: 'navSalesBills',       icon: ReceiptText,     show: canBill },
+  { path: '/stock-inward',   labelKey: 'navStockInward',      icon: PackagePlus,     show: canStock },
+  { path: '/products',       labelKey: 'navProducts',         icon: Package,         show: () => true },
+  { path: '/cultures',       labelKey: 'navCultures',         icon: Sprout,          show: () => true },
+  { path: '/credit',         labelKey: 'navCreditCollection', icon: IndianRupee,     show: canBill },
+  { path: '/payments',       labelKey: 'navPayments',         icon: CreditCard,      show: canBill },
+  { path: '/farmers',        labelKey: 'navFarmers',          icon: Users,           show: () => true },
+  { path: '/day-close',      labelKey: 'navDayClose',         icon: ClipboardCheck,  show: canClose },
+  { path: '/harvest-draft',  labelKey: 'navHarvestDraft',     icon: Sprout,          show: isManager },
+  { path: '/statement',      labelKey: 'navStatement',        icon: FileText,        show: isManager },
 ];
 
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, logout } = useAuth();
+  const { lang, setLang, t } = useStaffI18n();
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
 
@@ -40,13 +43,14 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
   const NavLinks = ({ onClick }: { onClick?: () => void }) => (
     <nav className="flex flex-col gap-0.5">
-      {visibleItems.map(({ path, label, icon: Icon }) => {
+      {visibleItems.map(({ path, labelKey, icon: Icon }) => {
         const active = location.pathname === path || (path !== '/' && location.pathname.startsWith(path));
         return (
           <Link
             key={path}
             to={path}
             onClick={onClick}
+            data-testid={`nav-link-${path.replace(/[^a-z0-9]/gi, '-').replace(/^-|-$/g, '') || 'dashboard'}`}
             className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
               active
                 ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/20'
@@ -54,8 +58,8 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
             }`}
           >
             <Icon size={17} className="shrink-0" />
-            {label}
-            {active && <ChevronRight size={14} className="ml-auto" />}
+            <span className="truncate">{t(labelKey)}</span>
+            {active && <ChevronRight size={14} className="ml-auto shrink-0" />}
           </Link>
         );
       })}
@@ -72,8 +76,8 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
             <Fish size={16} className="text-white" />
           </div>
           <div>
-            <p className="font-bold text-sm text-white leading-none">AquaGrow</p>
-            <p className="text-[9px] text-emerald-400 uppercase tracking-widest mt-0.5">Staff Portal</p>
+            <p className="font-bold text-xs text-white leading-tight">{t('brandName')}</p>
+            <p className="text-[9px] text-emerald-400 uppercase tracking-widest mt-0.5">{t('brandSub')}</p>
           </div>
         </div>
 
@@ -93,12 +97,23 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
               <p className="text-[10px] text-zinc-500 truncate capitalize">{user?.role?.replace(/_/g, ' ')}</p>
             </div>
           </div>
+          <div className="flex gap-1.5 mb-2">
+            <button
+              type="button"
+              data-testid="lang-toggle-btn"
+              onClick={() => setLang(lang === 'en' ? 'te' : 'en')}
+              className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 font-medium transition"
+            >
+              <Languages size={13} className="text-emerald-400" />
+              {lang === 'en' ? 'EN · తెలుగుకు మార్చండి' : 'TE · Switch to English'}
+            </button>
+          </div>
           <button
             onClick={logout}
             className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition font-medium"
           >
             <LogOut size={15} />
-            Logout
+            {t('signOut')}
           </button>
         </div>
       </aside>
@@ -109,11 +124,21 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
           <div className="w-7 h-7 rounded-lg bg-emerald-600 flex items-center justify-center">
             <Fish size={14} className="text-white" />
           </div>
-          <span className="font-bold text-white text-sm">AquaGrow Staff</span>
+          <span className="font-bold text-white text-xs truncate max-w-[190px]">{t('brandName')}</span>
         </div>
-        <button onClick={() => setMobileOpen(o => !o)} className="p-1.5 text-zinc-400 hover:text-white">
-          {mobileOpen ? <X size={20} /> : <Menu size={20} />}
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            data-testid="mobile-lang-toggle-btn"
+            onClick={() => setLang(lang === 'en' ? 'te' : 'en')}
+            className="px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-[11px] text-zinc-200 font-semibold"
+          >
+            {lang === 'en' ? 'తెలుగు' : 'EN'}
+          </button>
+          <button onClick={() => setMobileOpen(o => !o)} className="p-1.5 text-zinc-400 hover:text-white">
+            {mobileOpen ? <X size={20} /> : <Menu size={20} />}
+          </button>
+        </div>
       </div>
 
       {/* Mobile drawer */}
@@ -135,7 +160,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
                 </div>
               </div>
               <button onClick={logout} className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition">
-                <LogOut size={15} /> Logout
+                <LogOut size={15} /> {t('signOut')}
               </button>
             </div>
           </div>

@@ -102,12 +102,16 @@ const ProductList: React.FC = () => {
         <div className="text-center py-16 text-zinc-600">No products match your search</div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {filtered.map(p => (
+          {filtered.map((p: any) => {
+            const sellable = p.sellableStockQuantity != null ? p.sellableStockQuantity : (p.stockQuantity ?? 0);
+            const expired = Number(p.expiredStockQuantity || 0);
+            const rate = p.approvedSellingRatePaise != null ? p.approvedSellingRatePaise / 100 : p.approvedSellingRate;
+            return (
             <div key={p._id} className="bg-white/4 border border-white/8 rounded-2xl p-4 hover:border-white/16 transition">
               <div className="flex items-start justify-between mb-2">
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-white text-sm truncate">{p.name}</p>
-                  <p className="text-xs text-zinc-500 mt-0.5">{p.company} · {p.code}</p>
+                  <p className="text-xs text-zinc-500 mt-0.5">{p.brand || p.company} · {p.code}</p>
                 </div>
                 <span className={`shrink-0 ml-2 px-2 py-0.5 rounded-lg text-[10px] font-semibold ${
                   p.category === 'Feed'     ? 'bg-orange-500/20 text-orange-400' :
@@ -120,40 +124,47 @@ const ProductList: React.FC = () => {
                 </span>
               </div>
 
-              <div className="border-t border-white/6 pt-3 mt-3 space-y-1.5">
-                {/* Borrowing rate (credit) */}
+              <div className="flex items-center gap-1.5 flex-wrap mb-2">
+                <span className={`text-[10px] px-2 py-0.5 rounded-full border ${
+                  sellable > 0
+                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
+                    : 'bg-red-500/15 text-red-300 border-red-500/25'
+                }`}>
+                  Sellable: {sellable} {p.baseStockUnit}
+                </span>
+                {expired > 0 && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25">
+                    Expired excl: {expired}
+                  </span>
+                )}
+                <span className={`text-[10px] px-2 py-0.5 rounded-full border ${
+                  p.allowLooseSale
+                    ? 'bg-blue-500/15 text-blue-300 border-blue-500/25'
+                    : 'bg-white/5 text-zinc-400 border-white/10'
+                }`}>
+                  {p.allowLooseSale ? 'Loose Sale OK' : 'Sealed Only'}
+                </span>
+              </div>
+
+              <div className="border-t border-white/6 pt-3 mt-2 space-y-1.5">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-zinc-500">Borrowing Rate</span>
-                  {p.approvedSellingRate
-                    ? <span className="text-sm font-bold text-emerald-400">{fmtRs(p.approvedSellingRate)} / {p.baseStockUnit}</span>
+                  <span className="text-xs text-zinc-500">Approved Selling Rate</span>
+                  {rate
+                    ? <span className="text-sm font-bold text-emerald-400">{fmtRs(rate)} / {p.baseStockUnit}</span>
                     : <span className="text-xs text-amber-400 font-medium">Rate pending ⏳</span>
                   }
                 </div>
-                {/* Bag rate (borrowing) */}
-                {p.packSize && p.packSize > 0 && p.approvedSellingRate && (
+                {p.packSize && p.packSize > 0 && rate && (
                   <div className="flex justify-between items-center">
-                    <span className="text-xs text-zinc-500">Per bag ({p.packSize}{p.baseStockUnit})</span>
-                    <span className="text-xs font-semibold text-emerald-300">{fmtRs(p.approvedSellingRate * p.packSize)} / bag</span>
+                    <span className="text-xs text-zinc-500">Per pack ({p.packSize}{p.baseStockUnit})</span>
+                    <span className="text-xs font-semibold text-emerald-300">{fmtRs(rate * p.packSize)}</span>
                   </div>
                 )}
-                {/* Cash rate */}
-                {p.approvedSellingRate && p.sellingDiscountPercent != null && p.sellingDiscountPercent > 0 && (
-                  <>
-                    <div className="flex justify-between items-center">
-                      <span className="text-xs text-zinc-500">Cash Rate ({p.sellingDiscountPercent}% off)</span>
-                      <span className="text-xs font-bold text-lime-400">
-                        {fmtRs(p.approvedSellingRate * (1 - p.sellingDiscountPercent / 100))} / {p.baseStockUnit}
-                      </span>
-                    </div>
-                    {p.packSize && p.packSize > 0 && (
-                      <div className="flex justify-between items-center">
-                        <span className="text-xs text-zinc-500">Cash per bag</span>
-                        <span className="text-xs font-bold text-lime-300">
-                          {fmtRs(p.approvedSellingRate * p.packSize * (1 - p.sellingDiscountPercent / 100))} / bag
-                        </span>
-                      </div>
-                    )}
-                  </>
+                {p.hsnCode && (
+                  <div className="flex justify-between items-center">
+                    <span className="text-xs text-zinc-500">HSN / GST</span>
+                    <span className="text-xs text-zinc-400">{p.hsnCode} · {p.gstRate ?? 0}%</span>
+                  </div>
                 )}
                 {p.mrp && (
                   <div className="flex justify-between items-center">
@@ -163,7 +174,8 @@ const ProductList: React.FC = () => {
                 )}
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

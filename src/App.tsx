@@ -1,4 +1,4 @@
-﻿import React from 'react';
+import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider } from './context/AuthContext';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -9,7 +9,9 @@ import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import StockInward from './pages/StockInward';
 import ProductList from './pages/ProductList';
-import InvoiceCreate from './pages/InvoiceCreate';
+import BillingTypeSelect from './pages/BillingTypeSelect';
+import CashBillingPage from './pages/CashBillingPage';
+import CreditBillingPage from './pages/CreditBillingPage';
 import Payments from './pages/Payments';
 import DayClose from './pages/DayClose';
 import HarvestDraft from './pages/HarvestDraft';
@@ -33,7 +35,10 @@ const App: React.FC = () => (
           <Route index element={<Layout><Dashboard /></Layout>} />
           <Route path="stock-inward"  element={<Layout><StockInward /></Layout>} />
           <Route path="products"      element={<Layout><ProductList /></Layout>} />
-          <Route path="invoice"       element={<Layout><InvoiceCreate /></Layout>} />
+          <Route path="invoice"       element={<Navigate to="/invoice/select" replace />} />
+          <Route path="invoice/select" element={<Layout><BillingTypeSelect /></Layout>} />
+          <Route path="invoice/cash"   element={<Layout><CashBillingPage /></Layout>} />
+          <Route path="invoice/credit" element={<Layout><CreditBillingPage /></Layout>} />
           <Route path="payments"      element={<Layout><Payments /></Layout>} />
           <Route path="day-close"     element={<Layout><DayClose /></Layout>} />
           <Route path="harvest-draft" element={<Layout><HarvestDraft /></Layout>} />

@@ -1,98 +1,126 @@
-﻿import React, { useState, useEffect, useCallback } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  CheckCircle2,
+  CreditCard,
+  FileText,
+  IndianRupee,
+  Loader2,
+  RefreshCw,
+  X,
+} from 'lucide-react';
 import api from '../services/api';
 import {
-  CreditCard, Loader2, AlertCircle, CheckCircle2,
-  X, RefreshCw, IndianRupee, FileText
-} from 'lucide-react';
-
-interface InvoicePayment { amount: number; method: string; }
+  extractApiError,
+  fmtIstDateTime,
+  fmtRs,
+  generateIdempotencyKey,
+} from '../utils/billingHelpers';
 
 interface Invoice {
   _id: string;
-  farmerId: string | { _id: string; name: string };
-  items: { quantity: number; total: number; productId: any }[];
+  invoiceNumber?: string;
+  farmerId?: string | { _id: string; name: string };
+  farmerSummary?: { name?: string; phoneNumber?: string; farmerCode?: string } | null;
+  walkInCustomer?: { name?: string; phoneNumber?: string };
   totalAmount: number;
-  status: 'draft' | 'finalized' | 'paid' | 'cancelled';
-  payments: InvoicePayment[];
+  paidAmount?: number;
+  balanceDue?: number;
+  status: string;
+  payments?: Array<{ amount: number; method: string }>;
   createdAt: string;
 }
 
-const fmtRs  = (v: number) => `â‚¹${v.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`;
-const fmtDate = (s: string) => new Date(s).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+const METHODS = ['Cash', 'UPI', 'Bank'] as const;
 
-const METHODS = ['Cash', 'UPI', 'Bank', 'Credit', 'Mixed'];
-
-const Payments: React.FC = () => {
+export default function Payments() {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [loading, setLoading]   = useState(true);
-  const [error, setError]       = useState<string | null>(null);
-  const [paying, setPaying]     = useState<string | null>(null);
-  const [payForms, setPayForms] = useState<Record<string, { amount: string; method: string }>>({});
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [paying, setPaying] = useState<string | null>(null);
+  const [payForms, setPayForms] = useState<Record<string, { amount: string; method: string; reference: string }>>({});
 
-  // Fetch draft + finalized (both have unpaid balance)
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [drafts, finalized] = await Promise.all([
-        api.get<Invoice[]>('/invoices?status=draft'),
-        api.get<Invoice[]>('/invoices?status=finalized'),
-      ]);
-      const all = [...(drafts.data || []), ...(finalized.data || [])];
-      // Keep only those where outstanding > 0
-      const unpaid = all.filter(inv => {
-        const paid = (inv.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
-        return paid < inv.totalAmount;
+      const res = await api.get('/shop/sales', { params: { limit: 250 } });
+      const all: Invoice[] = Array.isArray(res.data) ? res.data : res.data?.items || [];
+      const unpaid = all.filter((inv) => {
+        if (inv.status === 'cancelled') return false;
+        const paid =
+          inv.paidAmount != null
+            ? inv.paidAmount
+            : (inv.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
+        const outstanding = inv.balanceDue != null ? inv.balanceDue : inv.totalAmount - paid;
+        return outstanding > 0.01;
       });
-      // Deduplicate by _id (in case backend returns overlapping results)
-      const seen = new Set<string>();
-      const unique = unpaid.filter(inv => { if (seen.has(inv._id)) return false; seen.add(inv._id); return true; });
-      setInvoices(unique);
-    } catch {
-      setError('Failed to load invoices. Check your connection.');
+      setInvoices(unpaid);
+    } catch (err) {
+      setError(extractApiError(err, 'Failed to load pending invoices.'));
     } finally {
       setLoading(false);
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+  }, [load]);
 
-  const setForm = (id: string, field: 'amount' | 'method', val: string) =>
-    setPayForms(prev => ({ ...prev, [id]: { ...{ amount: '', method: 'Cash' }, ...prev[id], [field]: val } }));
+  const setForm = (id: string, field: 'amount' | 'method' | 'reference', val: string) =>
+    setPayForms((prev) => {
+      const base = prev[id] ?? { amount: '', method: 'Cash', reference: '' };
+      return {
+        ...prev,
+        [id]: { ...base, [field]: val },
+      };
+    });
 
   const handlePay = async (inv: Invoice) => {
     const form = payForms[inv._id];
-    const amt  = Number(form?.amount);
-    if (!amt || amt <= 0) { setError('Enter a valid payment amount'); return; }
+    const amt = Number(form?.amount);
+    if (!amt || amt <= 0) {
+      setError('Enter a valid payment amount');
+      return;
+    }
 
-    // Don't exceed outstanding
-    const alreadyPaid = (inv.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
-    const outstanding = inv.totalAmount - alreadyPaid;
+    const paid =
+      inv.paidAmount != null
+        ? inv.paidAmount
+        : (inv.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
+    const outstanding = inv.balanceDue != null ? inv.balanceDue : inv.totalAmount - paid;
     if (amt > outstanding + 0.01) {
-      setError(`Payment â‚¹${amt.toFixed(2)} exceeds outstanding ${fmtRs(outstanding)}`);
+      setError(`Payment ${fmtRs(amt)} exceeds outstanding ${fmtRs(outstanding)}`);
       return;
     }
 
     setError(null);
     setPaying(inv._id);
     try {
-      await api.post(`/invoices/${inv._id}/payment`, {
+      await api.post(`/shop/sales/${inv._id}/payments`, {
         amount: amt,
         method: form?.method || 'Cash',
+        details: form?.reference?.trim() ? { reference: form.reference.trim() } : {},
+        idempotencyKey: generateIdempotencyKey(`pay-${inv._id}`),
       });
-      load();
-      setPayForms(prev => { const n = { ...prev }; delete n[inv._id]; return n; });
-    } catch (err: any) {
-      setError(err.response?.data?.error || 'Payment failed');
+      await load();
+      setPayForms((prev) => {
+        const next = { ...prev };
+        delete next[inv._id];
+        return next;
+      });
+    } catch (err) {
+      setError(extractApiError(err, 'Payment failed'));
     } finally {
       setPaying(null);
     }
   };
 
-  const farmerName = (inv: Invoice): string => {
-    if (!inv.farmerId) return 'â€”';
-    if (typeof inv.farmerId === 'object') return (inv.farmerId as any).name ?? 'â€”';
-    return String(inv.farmerId).slice(-6).toUpperCase();
+  const customerName = (inv: Invoice): string => {
+    if (inv.farmerSummary?.name) return inv.farmerSummary.name;
+    if (inv.walkInCustomer?.name) return inv.walkInCustomer.name;
+    if (inv.farmerId && typeof inv.farmerId === 'object') return inv.farmerId.name || '—';
+    return '—';
   };
 
   return (
@@ -102,9 +130,12 @@ const Payments: React.FC = () => {
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
             <CreditCard size={24} className="text-purple-400" /> Payments
           </h1>
-          <p className="text-zinc-500 text-sm mt-0.5">Collect payment against outstanding invoices</p>
+          <p className="text-zinc-500 text-sm mt-0.5">Collect payment against outstanding Shop ERP invoices</p>
         </div>
-        <button onClick={load} className="p-2 text-zinc-500 hover:text-white hover:bg-white/8 rounded-xl transition">
+        <button
+          onClick={load}
+          className="p-2 text-zinc-500 hover:text-white hover:bg-white/8 rounded-xl transition"
+        >
           <RefreshCw size={16} />
         </button>
       </div>
@@ -113,7 +144,9 @@ const Payments: React.FC = () => {
         <div className="flex items-start gap-2 p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
           <AlertCircle size={15} className="shrink-0 mt-0.5" />
           <span className="flex-1">{error}</span>
-          <button onClick={() => setError(null)}><X size={14} /></button>
+          <button onClick={() => setError(null)}>
+            <X size={14} />
+          </button>
         </div>
       )}
 
@@ -129,26 +162,30 @@ const Payments: React.FC = () => {
         </div>
       ) : (
         <div className="space-y-3">
-          {invoices.map(inv => {
-            const form       = payForms[inv._id] || { amount: '', method: 'Cash' };
-            const paidSoFar  = (inv.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
-            const outstanding = inv.totalAmount - paidSoFar;
+          {invoices.map((inv) => {
+            const form = payForms[inv._id] || { amount: '', method: 'Cash', reference: '' };
+            const paidSoFar =
+              inv.paidAmount != null
+                ? inv.paidAmount
+                : (inv.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
+            const outstanding = inv.balanceDue != null ? inv.balanceDue : inv.totalAmount - paidSoFar;
 
             return (
               <div key={inv._id} className="bg-white/4 border border-white/8 rounded-2xl p-4 space-y-3">
-                {/* Invoice header */}
                 <div className="flex items-start justify-between">
                   <div>
                     <div className="flex items-center gap-2">
                       <FileText size={13} className="text-zinc-500" />
-                      <p className="text-xs text-zinc-500 font-mono">#{inv._id.slice(-8).toUpperCase()}</p>
-                      <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
-                        inv.status === 'draft'
-                          ? 'bg-zinc-500/20 text-zinc-400'
-                          : 'bg-amber-500/20 text-amber-400'
-                      }`}>{inv.status.toUpperCase()}</span>
+                      <p className="text-xs text-emerald-400 font-mono font-bold">
+                        {inv.invoiceNumber || `#${inv._id.slice(-8).toUpperCase()}`}
+                      </p>
+                      <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 uppercase">
+                        {inv.status}
+                      </span>
                     </div>
-                    <p className="text-xs text-zinc-600 mt-0.5">{farmerName(inv)} Â· {fmtDate(inv.createdAt)}</p>
+                    <p className="text-xs text-zinc-400 mt-0.5">
+                      {customerName(inv)} · {fmtIstDateTime(inv.createdAt)}
+                    </p>
                   </div>
                   <div className="text-right">
                     <p className="text-xs text-zinc-500">Total</p>
@@ -156,7 +193,6 @@ const Payments: React.FC = () => {
                   </div>
                 </div>
 
-                {/* Payment progress */}
                 {paidSoFar > 0 && (
                   <div className="space-y-1">
                     <div className="flex justify-between text-xs">
@@ -172,44 +208,51 @@ const Payments: React.FC = () => {
                   </div>
                 )}
 
-                {/* Outstanding */}
                 <div className="flex justify-between items-center py-2 border-t border-white/5">
                   <span className="text-sm text-zinc-400">Outstanding</span>
                   <span className="text-lg font-bold text-amber-400">{fmtRs(outstanding)}</span>
                 </div>
 
-                {/* Payment form */}
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <label className="block text-xs text-zinc-500 mb-1">Amount (â‚¹)</label>
+                <div className="flex gap-2 flex-wrap">
+                  <input
+                    type="number"
+                    min="1"
+                    step="0.01"
+                    max={outstanding}
+                    value={form.amount}
+                    onChange={(e) => setForm(inv._id, 'amount', e.target.value)}
+                    placeholder={`Max ${outstanding.toFixed(0)}`}
+                    className="flex-1 min-w-[120px] bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-white"
+                  />
+                  <select
+                    value={form.method}
+                    onChange={(e) => setForm(inv._id, 'method', e.target.value)}
+                    className="bg-zinc-900 border border-white/10 rounded-xl px-3 py-2 text-sm text-white"
+                  >
+                    {METHODS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                  {form.method !== 'Cash' && (
                     <input
-                      type="number" min="0.01" step="0.01"
-                      value={form.amount}
-                      onChange={e => setForm(inv._id, 'amount', e.target.value)}
-                      placeholder={outstanding.toFixed(2)}
-                      className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-white placeholder-zinc-600 outline-none focus:border-purple-500/60 transition"
+                      value={form.reference}
+                      onChange={(e) => setForm(inv._id, 'reference', e.target.value)}
+                      placeholder="UTR / Ref"
+                      className="flex-1 min-w-[120px] bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-white"
                     />
-                  </div>
-                  <div>
-                    <label className="block text-xs text-zinc-500 mb-1">Method</label>
-                    <select
-                      value={form.method}
-                      onChange={e => setForm(inv._id, 'method', e.target.value)}
-                      className="w-full bg-zinc-800 border border-white/10 rounded-xl px-3 py-2 text-sm text-white outline-none focus:border-purple-500/60 transition"
-                    >
-                      {METHODS.map(m => <option key={m} value={m}>{m}</option>)}
-                    </select>
-                  </div>
+                  )}
+                  <button
+                    type="button"
+                    disabled={paying === inv._id}
+                    onClick={() => handlePay(inv)}
+                    className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-sm flex items-center gap-1.5"
+                  >
+                    {paying === inv._id ? <Loader2 size={14} className="animate-spin" /> : <IndianRupee size={14} />}
+                    Collect
+                  </button>
                 </div>
-
-                <button
-                  onClick={() => handlePay(inv)}
-                  disabled={paying === inv._id}
-                  className="w-full flex items-center justify-center gap-2 py-2.5 bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white font-bold rounded-xl text-sm transition"
-                >
-                  {paying === inv._id && <Loader2 size={14} className="animate-spin" />}
-                  {paying === inv._id ? 'Processingâ€¦' : 'Record Payment'}
-                </button>
               </div>
             );
           })}
@@ -217,6 +260,4 @@ const Payments: React.FC = () => {
       )}
     </div>
   );
-};
-
-export default Payments;
+}
