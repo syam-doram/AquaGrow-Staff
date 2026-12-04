@@ -82,7 +82,7 @@ const FarmerSearch: React.FC<FarmerSearchProps> = ({ onSelect, selected, onClear
   const search = useCallback((val: string) => {
     if (!val.trim()) { setResults([]); setOpen(false); return; }
     setLoading(true);
-    api.get<Farmer[]>("/farmers", { params: { q: val } })
+    api.get<Farmer[]>("/shop/farmers", { params: { q: val } })
       .then(r => { setResults(r.data); setOpen(true); })
       .catch(() => setResults([]))
       .finally(() => setLoading(false));
@@ -313,8 +313,24 @@ const CultureDetailModal: React.FC<DetailModalProps> = ({ culture, onClose }) =>
   const displayId = culture.cultureId || culture._id.slice(-6).toUpperCase();
 
   useEffect(() => {
-    api.get<CultureSales>("/cultures/" + culture._id + "/sales")
-      .then(r => setData(r.data))
+    api.get<any>("/shop/cultures/" + culture._id + "/summary")
+      .then(r => {
+        const d = r.data || {};
+        const invs = Array.isArray(d.invoices) ? d.invoices : [];
+        setData({
+          sales: invs.map((inv: any) => ({
+            _id: inv._id,
+            invoiceNumber: inv.invoiceNumber,
+            date: inv.createdAt,
+            productCount: Array.isArray(inv.items) ? inv.items.length : 0,
+            total: Number(inv.totalAmount ?? 0),
+            status: inv.status,
+          })),
+          totalBilled: Number(d.totalPurchased ?? 0),
+          totalCollected: Number(d.totalRepaid ?? 0),
+          totalOutstanding: Number(d.outstandingCultureCredit ?? 0),
+        });
+      })
       .catch(() => setError("Failed to load sales"))
       .finally(() => setLoading(false));
   }, [culture._id]);

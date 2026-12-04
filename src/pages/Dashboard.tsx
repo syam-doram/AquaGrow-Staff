@@ -1,38 +1,24 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useAuth, canStock, canBill, canClose, isManager } from '../context/AuthContext';
-import api from '../services/api';
 import {
-  FileText, IndianRupee, Wallet, CreditCard, AlertCircle, Leaf, Package, ShoppingCart,
-  ArrowRight, PackagePlus, Sprout, BookOpen, Loader2, Banknote, CalendarCheck,
+  ArrowRight,
+  Banknote,
+  BookOpen,
+  ClipboardCheck,
+  CreditCard,
+  FileText,
+  IndianRupee,
+  Loader2,
+  Package,
+  PackagePlus,
+  ReceiptText,
+  Sprout,
+  Users,
 } from 'lucide-react';
-
-// ─── Types ───────────────────────────────────────────────────────────────────
-
-interface InvoiceSummary {
-  invoiceCount: number;
-  totalRevenue: number;
-  cashTotal: number;
-  creditTotal: number;
-}
-
-interface DashboardSummary {
-  outstandingCredit: number;
-  activeCultures: number;
-  lowStockCount: number;
-  pendingOrders: number;
-}
-
-interface RecentBill {
-  _id: string;
-  farmerName: string;
-  createdAt: string;
-  total: number;
-  paymentMethod: string;
-  status: string;
-}
-
-// ─── Helpers ─────────────────────────────────────────────────────────────────
+import { useAuth, canBill, canClose, canStock, isManager } from '../context/AuthContext';
+import { useStaffI18n } from '../i18n/staffLabels';
+import api from '../services/api';
+import { fmtIstDateTime, fmtPaise, fmtRs, todayIstKey } from '../utils/billingHelpers';
 
 function getGreeting(): string {
   const h = new Date().getHours();
@@ -41,240 +27,221 @@ function getGreeting(): string {
   return 'Good evening';
 }
 
-function formatRupee(value: number): string {
-  return new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(value);
-}
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString('en-IN', {
-    hour: '2-digit', minute: '2-digit', hour12: true,
-  });
-}
-
-const STATUS_STYLES: Record<string, string> = {
-  paid:    'bg-emerald-500/20 text-emerald-400',
-  credit:  'bg-amber-500/20 text-amber-400',
-  partial: 'bg-blue-500/20 text-blue-400',
-  void:    'bg-red-500/20 text-red-400',
-};
-
-function StatusBadge({ status }: { status: string }) {
-  const cls = STATUS_STYLES[status?.toLowerCase()] ?? 'bg-white/10 text-white/60';
-  return (
-    <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium ${cls}`}>
-      {status ?? '—'}
-    </span>
-  );
-}
-
-// ─── Stat Card ───────────────────────────────────────────────────────────────
-
-interface StatCardProps {
-  label: string;
-  value: string | number;
-  icon: React.ReactNode;
-  bg: string;
-  accent: string;
-  loading: boolean;
-}
-
-function StatCard({ label, value, icon, bg, accent, loading }: StatCardProps) {
-  return (
-    <div className="bg-white/4 border border-white/8 rounded-2xl p-4">
-      <div className={`w-9 h-9 rounded-xl ${bg} flex items-center justify-center mb-3`}>
-        <span className={accent}>{icon}</span>
-      </div>
-      {loading
-        ? <Loader2 size={16} className="animate-spin text-zinc-600 mb-1" />
-        : <p className="text-xl font-bold text-white">{value}</p>
-      }
-      <p className="text-xs text-zinc-500 mt-0.5">{label}</p>
-    </div>
-  );
-}
-
-// ─── Quick Link ──────────────────────────────────────────────────────────────
-
-interface QuickLinkProps { to: string; icon: React.ReactNode; label: string; color: string; }
-
-function QuickLink({ to, icon, label, color }: QuickLinkProps) {
-  return (
-    <Link
-      to={to}
-      className="flex flex-col items-start gap-3 p-4 bg-white/4 border border-white/8 rounded-2xl hover:bg-white/8 hover:border-white/16 transition group"
-    >
-      <div className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center group-hover:scale-110 transition-transform">
-        <span className={color}>{icon}</span>
-      </div>
-      <span className="text-sm font-medium text-white leading-tight">{label}</span>
-    </Link>
-  );
-}
-
-// ─── Role badge ──────────────────────────────────────────────────────────────
-
-const ROLE_BADGE: Record<string, { label: string; cls: string }> = {
-  manager:     { label: 'Manager',    cls: 'bg-violet-500/20 text-violet-400'  },
-  staff:       { label: 'Staff',      cls: 'bg-blue-500/20 text-blue-400'      },
-  cashier:     { label: 'Cashier',    cls: 'bg-emerald-500/20 text-emerald-400'},
-  admin:       { label: 'Admin',      cls: 'bg-amber-500/20 text-amber-400'    },
-  storekeeper: { label: 'Store',      cls: 'bg-orange-500/20 text-orange-400'  },
-};
-
-function RoleBadge({ role }: { role?: string }) {
-  if (!role) return null;
-  const { label, cls } = ROLE_BADGE[role.toLowerCase()] ?? { label: role, cls: 'bg-white/10 text-white/60' };
-  return (
-    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold ${cls}`}>
-      {label}
-    </span>
-  );
-}
-
-// ─── Main Component ──────────────────────────────────────────────────────────
-
-const Dashboard: React.FC = () => {
+export default function Dashboard() {
   const { user } = useAuth();
+  const { t } = useStaffI18n();
   const role = user?.role || '';
-  const today = new Date().toISOString().slice(0, 10);
 
-  const [invoiceSummary, setInvoiceSummary] = useState<InvoiceSummary | null>(null);
-  const [dashSummary,    setDashSummary]    = useState<DashboardSummary | null>(null);
-  const [recentBills,    setRecentBills]    = useState<RecentBill[]>([]);
-  const [loadingInv,   setLoadingInv]   = useState(true);
-  const [loadingDash,  setLoadingDash]  = useState(true);
-  const [loadingBills, setLoadingBills] = useState(true);
+  const [loadingStats, setLoadingStats] = useState(true);
+  const [recentBills, setRecentBills] = useState<any[]>([]);
+  const [todaySummary, setTodaySummary] = useState({
+    count: 0,
+    revenuePaise: 0,
+    cashPaise: 0,
+    creditPaise: 0,
+  });
+  const [dashExtra, setDashExtra] = useState({
+    activeCultures: '—' as string | number,
+    lowStockCount: '—' as string | number,
+    outstandingCredit: '—',
+  });
 
   useEffect(() => {
-    // Row 1: invoice summary
-    api.get<InvoiceSummary>(`/invoices/summary?date=${today}`)
-      .then(r => setInvoiceSummary(r.data))
-      .catch(() => setInvoiceSummary({ invoiceCount: 0, totalRevenue: 0, cashTotal: 0, creditTotal: 0 }))
-      .finally(() => setLoadingInv(false));
+    let active = true;
+    const load = async () => {
+      setLoadingStats(true);
+      const todayKey = todayIstKey();
+      const [salesRes, dashRes] = await Promise.allSettled([
+        api.get('/shop/sales', { params: { from: todayKey, to: todayKey, limit: 20 } }),
+        api.get('/shop/dashboard'),
+      ]);
 
-    const isAdminSummaryRole = ['owner', 'admin', 'super_admin', 'shop_admin', 'finance_admin'].includes(role.toLowerCase());
-    const summaryPath = isAdminSummaryRole ? '/dashboard/summary' : '/dashboard/staff-summary';
+      if (!active) return;
 
-    // Row 2: shop dashboard summary — route non-admin staff to safe /staff-summary endpoint
-    api.get<any>(summaryPath)
-      .then(r => {
-        const d = r.data || {};
-        setDashSummary({
-          outstandingCredit: d.outstandingCredit ?? d.kpis?.outstandingFarmerBalance ?? 0,
-          activeCultures: d.activeCultures ?? 0,
-          lowStockCount: d.lowStockCount ?? d.lowStock?.length ?? 0,
-          pendingOrders: d.pendingOrders ?? d.pendingOrdersCount ?? d.kpis?.pendingOrdersCount ?? 0,
+      if (salesRes.status === 'fulfilled') {
+        const list = Array.isArray(salesRes.value.data)
+          ? salesRes.value.data
+          : salesRes.value.data?.items || [];
+        const nonCancelled = list.filter((i: any) => i.status !== 'cancelled');
+        const revenuePaise = nonCancelled.reduce(
+          (s: number, i: any) => s + Number(i.totalAmountPaise ?? Math.round((i.totalAmount || 0) * 100)),
+          0
+        );
+        const cashPaise = nonCancelled
+          .filter((i: any) => ['Cash', 'UPI', 'Bank'].includes(i.paymentMode))
+          .reduce((s: number, i: any) => s + Number(i.totalAmountPaise ?? Math.round((i.totalAmount || 0) * 100)), 0);
+        const creditPaise = nonCancelled
+          .filter((i: any) => ['Credit', 'Mixed'].includes(i.paymentMode))
+          .reduce((s: number, i: any) => s + Number(i.creditAmountPaise ?? Math.round((i.creditAmount || 0) * 100)), 0);
+
+        setTodaySummary({
+          count: nonCancelled.length,
+          revenuePaise,
+          cashPaise,
+          creditPaise,
         });
-      })
-      .catch(() => setDashSummary({ outstandingCredit: 0, activeCultures: 0, lowStockCount: 0, pendingOrders: 0 }))
-      .finally(() => setLoadingDash(false));
+        setRecentBills(list.slice(0, 6));
+      }
 
-    // Recent bills
-    api.get('/sales/invoices?limit=5&sort=desc')
-      .then(r => {
-        const d = r.data;
-        setRecentBills(Array.isArray(d) ? d : (d?.invoices ?? []));
-      })
-      .catch(() => setRecentBills([]))
-      .finally(() => setLoadingBills(false));
-  }, [today, role]);
+      if (dashRes.status === 'fulfilled') {
+        const d = dashRes.value.data || {};
+        setDashExtra({
+          activeCultures: d.activeCulturesCount ?? d.activeCultures ?? '—',
+          lowStockCount: d.lowStockCount ?? d.lowStock?.length ?? '—',
+          outstandingCredit:
+            d.totalFarmerReceivables != null ? fmtRs(d.totalFarmerReceivables) : '—',
+        });
+      }
 
-  const row1: StatCardProps[] = [
-    { label: "Today's Bills",  value: invoiceSummary?.invoiceCount ?? 0,                          icon: <FileText size={18} />,    bg: 'bg-blue-500/10',    accent: 'text-blue-400',    loading: loadingInv  },
-    { label: 'Revenue Today',  value: `₹${formatRupee(invoiceSummary?.totalRevenue ?? 0)}`,      icon: <IndianRupee size={18} />, bg: 'bg-emerald-500/10', accent: 'text-emerald-400', loading: loadingInv  },
-    { label: 'Cash Collected', value: `₹${formatRupee(invoiceSummary?.cashTotal ?? 0)}`,         icon: <Wallet size={18} />,      bg: 'bg-green-500/10',   accent: 'text-green-400',   loading: loadingInv  },
-    { label: 'Credit Sales',   value: `₹${formatRupee(invoiceSummary?.creditTotal ?? 0)}`,       icon: <CreditCard size={18} />,  bg: 'bg-amber-500/10',   accent: 'text-amber-400',   loading: loadingInv  },
-  ];
-
-  const row2: StatCardProps[] = [
-    { label: 'Outstanding Farmer Credit', value: `₹${formatRupee(dashSummary?.outstandingCredit ?? 0)}`, icon: <AlertCircle size={18} />,  bg: 'bg-red-500/10',    accent: 'text-red-400',    loading: loadingDash },
-    { label: 'Active Cultures',           value: dashSummary?.activeCultures ?? 0,                        icon: <Leaf size={18} />,          bg: 'bg-teal-500/10',   accent: 'text-teal-400',   loading: loadingDash },
-    { label: 'Low Stock Products',        value: dashSummary?.lowStockCount ?? 0,                         icon: <Package size={18} />,       bg: 'bg-orange-500/10', accent: 'text-orange-400', loading: loadingDash },
-    { label: 'Pending Farmer Orders',     value: dashSummary?.pendingOrders ?? 0,                         icon: <ShoppingCart size={18} />,  bg: 'bg-purple-500/10', accent: 'text-purple-400', loading: loadingDash },
-  ];
+      setLoadingStats(false);
+    };
+    load();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const quickLinks = [
-    { path: '/stock-inward',  label: 'Stock Inward',      icon: <PackagePlus size={20} />,   color: 'text-orange-400', show: canStock(role)  },
-    { path: '/products',      label: 'Products',          icon: <Package size={20} />,       color: 'text-blue-400',   show: true            },
-    { path: '/cultures',      label: 'Culture Cycles',    icon: <Sprout size={20} />,        color: 'text-teal-400',   show: true            },
-    { path: '/harvest-draft', label: 'Harvest Draft',     icon: <Leaf size={20} />,          color: 'text-lime-400',   show: isManager(role) },
-    { path: '/statement',     label: 'Statement',         icon: <BookOpen size={20} />,      color: 'text-zinc-400',   show: isManager(role) },
-    { path: '/invoice',       label: 'Create Bill',       icon: <FileText size={20} />,      color: 'text-emerald-400',show: canBill(role)   },
-    { path: '/sales-bills',   label: 'Sales Bills',       icon: <ShoppingCart size={20} />,  color: 'text-sky-400',    show: canBill(role)   },
-    { path: '/credit',        label: 'Credit Collection', icon: <CreditCard size={20} />,    color: 'text-purple-400', show: canBill(role)   },
-    { path: '/payments',      label: 'Payments',          icon: <Banknote size={20} />,      color: 'text-purple-400', show: canBill(role)   },
-    { path: '/day-close',     label: 'Day Close',         icon: <CalendarCheck size={20} />, color: 'text-teal-400',   show: canClose(role)  },
-  ].filter(l => l.show);
+    ...(canBill(role)
+      ? [
+          { path: '/invoice/cash', label: t('navCashBilling'), icon: <Banknote size={20} />, color: 'text-emerald-400' },
+          { path: '/invoice/credit', label: t('navCreditBilling'), icon: <CreditCard size={20} />, color: 'text-amber-400' },
+          { path: '/sales-bills', label: t('navSalesBills'), icon: <ReceiptText size={20} />, color: 'text-sky-400' },
+          { path: '/credit', label: t('navCreditCollection'), icon: <IndianRupee size={20} />, color: 'text-purple-400' },
+        ]
+      : []),
+    ...(canStock(role)
+      ? [{ path: '/stock-inward', label: t('navStockInward'), icon: <PackagePlus size={20} />, color: 'text-orange-400' }]
+      : []),
+    { path: '/products', label: t('navProducts'), icon: <Package size={20} />, color: 'text-cyan-400' },
+    { path: '/farmers', label: t('navFarmers'), icon: <Users size={20} />, color: 'text-indigo-400' },
+    { path: '/cultures', label: t('navCultures'), icon: <Sprout size={20} />, color: 'text-lime-400' },
+    ...(canClose(role)
+      ? [{ path: '/day-close', label: t('navDayClose'), icon: <ClipboardCheck size={20} />, color: 'text-teal-400' }]
+      : []),
+    ...(isManager(role)
+      ? [{ path: '/statement', label: t('navStatement'), icon: <BookOpen size={20} />, color: 'text-zinc-300' }]
+      : []),
+  ];
 
   return (
     <div className="space-y-6">
-
-      {/* ── Greeting ── */}
-      <div>
-        <h1 className="text-2xl font-bold text-white">
-          {getGreeting()}, {user?.name?.split(' ')[0] ?? 'there'}
-        </h1>
-        <div className="flex items-center gap-2 mt-1 flex-wrap">
-          <p className="text-zinc-500 text-sm capitalize">{role.replace(/_/g, ' ')} · {today}</p>
-          {user?.role && <RoleBadge role={user.role} />}
+      {/* Header */}
+      <div className="flex items-start justify-between gap-3 flex-wrap">
+        <div>
+          <p className="text-[11px] font-bold text-emerald-400 uppercase tracking-widest">
+            {t('brandName')} · {t('brandSub')}
+          </p>
+          <h1 className="text-2xl font-bold text-white mt-0.5">
+            {getGreeting()}, {user?.name?.split(' ')[0] ?? 'Staff'}
+          </h1>
+          <p className="text-zinc-500 text-xs mt-1 capitalize">
+            {role.replace(/_/g, ' ')} · IST {todayIstKey()}
+          </p>
         </div>
+
+        {canBill(role) && (
+          <div className="flex gap-2">
+            <Link
+              to="/invoice/cash"
+              className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs flex items-center gap-1.5 transition"
+            >
+              <Banknote size={15} /> {t('navCashBilling')}
+            </Link>
+            <Link
+              to="/invoice/credit"
+              className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs flex items-center gap-1.5 transition"
+            >
+              <CreditCard size={15} /> {t('navCreditBilling')}
+            </Link>
+          </div>
+        )}
       </div>
 
-      {/* ── Stats Row 1 ── */}
+      {/* Stats */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {row1.map(card => <StatCard key={card.label} {...card} />)}
+        {[
+          { label: "Today's Bills (IST)", value: todaySummary.count, icon: <FileText size={18} />, bg: 'bg-blue-500/10', accent: 'text-blue-400' },
+          { label: "Today's Total Sales", value: fmtPaise(todaySummary.revenuePaise), icon: <IndianRupee size={18} />, bg: 'bg-emerald-500/10', accent: 'text-emerald-400' },
+          { label: 'Cash / UPI / Bank Today', value: fmtPaise(todaySummary.cashPaise), icon: <Banknote size={18} />, bg: 'bg-teal-500/10', accent: 'text-teal-400' },
+          { label: 'Appu (Credit) Issued Today', value: fmtPaise(todaySummary.creditPaise), icon: <CreditCard size={18} />, bg: 'bg-amber-500/10', accent: 'text-amber-400' },
+        ].map((card) => (
+          <div key={card.label} className="bg-white/4 border border-white/8 rounded-2xl p-4">
+            <div className={`w-9 h-9 rounded-xl ${card.bg} flex items-center justify-center mb-3`}>
+              <span className={card.accent}>{card.icon}</span>
+            </div>
+            {loadingStats ? (
+              <Loader2 size={16} className="animate-spin text-zinc-600 mb-1" />
+            ) : (
+              <p className="text-lg font-bold text-white">{card.value}</p>
+            )}
+            <p className="text-xs text-zinc-500 mt-0.5">{card.label}</p>
+          </div>
+        ))}
       </div>
 
-      {/* ── Stats Row 2 ── */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        {row2.map(card => <StatCard key={card.label} {...card} />)}
-      </div>
-
-      {/* ── Quick Links ── */}
+      {/* Quick Actions */}
       <div>
-        <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-widest mb-3">Quick Actions</h2>
+        <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-widest mb-3">Quick Actions</h2>
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          {quickLinks.map(({ path, label, icon, color }) => (
-            <QuickLink key={path} to={path} icon={icon} label={label} color={color} />
+          {quickLinks.map((q) => (
+            <Link
+              key={q.path}
+              to={q.path}
+              className="flex flex-col items-start gap-3 p-4 bg-white/4 border border-white/8 rounded-2xl hover:bg-white/8 hover:border-white/16 transition group"
+            >
+              <div className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center group-hover:scale-105 transition-transform">
+                <span className={q.color}>{q.icon}</span>
+              </div>
+              <span className="text-sm font-medium text-white leading-tight">{q.label}</span>
+            </Link>
           ))}
         </div>
       </div>
 
-      {/* ── Today's Activity ── */}
+      {/* Recent Bills Today */}
       <div>
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-semibold text-zinc-400 uppercase tracking-widest">Today's Activity</h2>
-          <Link to="/sales-bills" className="flex items-center gap-1 text-xs text-blue-400 hover:text-blue-300 transition-colors">
+          <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-widest">
+            Today's Bills · {dashExtra.activeCultures} Active Cultures
+          </h2>
+          <Link
+            to="/sales-bills"
+            className="flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300 transition-colors"
+          >
             View all <ArrowRight size={12} />
           </Link>
         </div>
+
         <div className="bg-white/4 border border-white/8 rounded-2xl overflow-hidden">
-          {loadingBills ? (
-            <div className="p-6 flex flex-col gap-3">
-              {[0, 1, 2].map(i => <div key={i} className="h-5 bg-white/8 rounded-lg animate-pulse" />)}
+          {loadingStats ? (
+            <div className="p-6 text-xs text-zinc-500 flex items-center gap-2">
+              <Loader2 size={14} className="animate-spin" /> Loading…
             </div>
           ) : recentBills.length === 0 ? (
             <div className="p-6 text-center text-zinc-500 text-sm">No bills created today yet.</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="w-full text-xs">
                 <thead>
-                  <tr className="border-b border-white/8 text-left">
-                    <th className="px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Farmer</th>
-                    <th className="px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Time</th>
-                    <th className="px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider text-right">Total ₹</th>
-                    <th className="px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Method</th>
-                    <th className="px-4 py-3 text-xs font-semibold text-zinc-500 uppercase tracking-wider">Status</th>
+                  <tr className="border-b border-white/8 text-left text-zinc-500 uppercase">
+                    <th className="px-4 py-3">Invoice#</th>
+                    <th className="px-4 py-3">Customer / Farmer</th>
+                    <th className="px-4 py-3">Time</th>
+                    <th className="px-4 py-3 text-right">Total ₹</th>
+                    <th className="px-4 py-3">Mode</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-white/5">
-                  {recentBills.map(bill => (
-                    <tr key={bill._id} className="hover:bg-white/4 transition-colors">
-                      <td className="px-4 py-3 text-white font-medium truncate max-w-[140px]">{bill.farmerName ?? '—'}</td>
-                      <td className="px-4 py-3 text-zinc-400 whitespace-nowrap">{bill.createdAt ? formatTime(bill.createdAt) : '—'}</td>
-                      <td className="px-4 py-3 text-white text-right font-mono whitespace-nowrap">₹{formatRupee(bill.total ?? 0)}</td>
-                      <td className="px-4 py-3 text-zinc-400 capitalize">{bill.paymentMethod ?? '—'}</td>
-                      <td className="px-4 py-3"><StatusBadge status={bill.status} /></td>
+                  {recentBills.map((b) => (
+                    <tr key={b._id} className="hover:bg-white/3">
+                      <td className="px-4 py-3 font-mono text-emerald-400 font-semibold">{b.invoiceNumber}</td>
+                      <td className="px-4 py-3 text-white font-medium">
+                        {b.farmerSummary?.name || b.walkInCustomer?.name || 'Walk-in'}
+                      </td>
+                      <td className="px-4 py-3 text-zinc-400">{fmtIstDateTime(b.createdAt)}</td>
+                      <td className="px-4 py-3 text-right text-white font-semibold">{fmtRs(b.totalAmount)}</td>
+                      <td className="px-4 py-3 text-zinc-300">{b.paymentMode || 'Cash'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -283,9 +250,6 @@ const Dashboard: React.FC = () => {
           )}
         </div>
       </div>
-
     </div>
   );
-};
-
-export default Dashboard;
+}

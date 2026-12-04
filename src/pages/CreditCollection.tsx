@@ -154,7 +154,7 @@ const CreditCollection: React.FC = () => {
     searchTimerRef.current = setTimeout(async () => {
       setSearchLoading(true);
       try {
-        const res = await api.get('/farmers?q=' + encodeURIComponent(searchQuery));
+        const res = await api.get('/shop/farmers?q=' + encodeURIComponent(searchQuery));
         const list: FarmerSearchResult[] = Array.isArray(res.data)
           ? (res.data as FarmerSearchResult[])
           : ((res.data as { farmers?: FarmerSearchResult[] })?.farmers ?? []);
@@ -175,7 +175,7 @@ const CreditCollection: React.FC = () => {
     setCollectionsLoading(true);
 
     try {
-      const r = await api.get('/farmers/' + id);
+      const r = await api.get('/shop/farmers/' + id);
       setFarmer(r.data as FarmerDetail);
     } catch (err: unknown) {
       const msg = (err as { response?: { data?: { error?: string } } })?.response?.data?.error ?? 'Failed to load farmer';
@@ -185,11 +185,11 @@ const CreditCollection: React.FC = () => {
     }
 
     try {
-      const r = await api.get('/sales/invoices?farmerId=' + id + '&status=finalized');
+      const r = await api.get('/shop/sales?farmerId=' + id);
       const list: Invoice[] = Array.isArray(r.data)
         ? (r.data as Invoice[])
-        : ((r.data as { invoices?: Invoice[] })?.invoices ?? []);
-      setInvoices(list);
+        : ((r.data as { items?: Invoice[]; invoices?: Invoice[] })?.items ?? (r.data as { invoices?: Invoice[] })?.invoices ?? []);
+      setInvoices(list.filter((inv: any) => inv.status !== 'cancelled' && (inv.balanceDue ?? 0) > 0));
     } catch {
       setInvoices([]);
     } finally {
@@ -197,11 +197,19 @@ const CreditCollection: React.FC = () => {
     }
 
     try {
-      const r = await api.get('/farmers/' + id + '/collections');
-      const list: Collection[] = Array.isArray(r.data)
-        ? (r.data as Collection[])
-        : ((r.data as { collections?: Collection[] })?.collections ?? []);
-      setCollections(list.slice(0, 10));
+      const r = await api.get('/shop/farmers/' + id + '/ledger');
+      const rows = Array.isArray(r.data?.ledger) ? r.data.ledger : [];
+      const colRows: Collection[] = rows
+        .filter((x: any) => x.type === 'Payment' || x.direction === 'CREDIT')
+        .map((x: any, idx: number) => ({
+          _id: x.paymentId || String(idx),
+          date: x.date,
+          createdAt: x.date,
+          amount: Number(x.credit ?? 0),
+          method: x.method || 'Cash',
+          notes: x.description,
+        }));
+      setCollections(colRows.slice(0, 10));
     } catch {
       setCollections([]);
     } finally {
@@ -230,15 +238,23 @@ const CreditCollection: React.FC = () => {
   const reloadFarmer = useCallback(async () => {
     if (!farmer) return;
     try {
-      const r = await api.get('/farmers/' + farmer._id);
+      const r = await api.get('/shop/farmers/' + farmer._id);
       setFarmer(r.data as FarmerDetail);
     } catch { /* silent */ }
     try {
-      const r = await api.get('/farmers/' + farmer._id + '/collections');
-      const list: Collection[] = Array.isArray(r.data)
-        ? (r.data as Collection[])
-        : ((r.data as { collections?: Collection[] })?.collections ?? []);
-      setCollections(list.slice(0, 10));
+      const r = await api.get('/shop/farmers/' + farmer._id + '/ledger');
+      const rows = Array.isArray(r.data?.ledger) ? r.data.ledger : [];
+      const colRows: Collection[] = rows
+        .filter((x: any) => x.type === 'Payment' || x.direction === 'CREDIT')
+        .map((x: any, idx: number) => ({
+          _id: x.paymentId || String(idx),
+          date: x.date,
+          createdAt: x.date,
+          amount: Number(x.credit ?? 0),
+          method: x.method || 'Cash',
+          notes: x.description,
+        }));
+      setCollections(colRows.slice(0, 10));
     } catch { /* silent */ }
   }, [farmer]);
 
@@ -253,12 +269,17 @@ const CreditCollection: React.FC = () => {
     }
     setSubmitting(true);
     try {
-      await api.post('/farmers/' + farmer._id + '/collect-credit', {
+      const methodMap: Record<PaymentMethod, 'Cash' | 'UPI' | 'Bank'> = {
+        cash: 'Cash',
+        upi: 'UPI',
+        bank_transfer: 'Bank',
+      };
+      await api.post('/shop/farmers/' + farmer._id + '/payments', {
         amount: amt,
-        method: form.method,
-        reference: form.reference.trim() || undefined,
-        date: form.date,
+        method: methodMap[form.method],
+        details: form.reference.trim() ? { reference: form.reference.trim() } : {},
         notes: form.notes.trim() || undefined,
+        idempotencyKey: `credit-coll-${farmer._id}-${Date.now()}`,
       });
       showToast(`${fmtRs(amt)} collected successfully`, 'success');
       setForm({ amount: '', method: 'cash', reference: '', date: todayISO(), notes: '' });
