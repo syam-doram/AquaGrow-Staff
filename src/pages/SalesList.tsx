@@ -1,4 +1,4 @@
-﻿import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import {
   ReceiptText,
   RefreshCw,
@@ -89,7 +89,7 @@ function PaymentModal({ invoice, onClose, onSuccess }: PaymentModalProps) {
     if (!amt || amt <= 0) { setError('Enter a valid amount'); return; }
     setLoading(true);
     try {
-      await api.post(`/api/sales/invoices/${invoice._id}/payment`, {
+      await api.post(`/sales/invoices/${invoice._id}/payment`, {
         amount: amt,
         method,
         reference: method === 'UPI' ? reference : undefined,
@@ -202,7 +202,7 @@ function BillDetailModal({ invoice, onClose, onPaymentRecorded }: BillDetailModa
     if (!amt || amt <= 0) { setPayError('Enter a valid amount'); return; }
     setPayLoading(true);
     try {
-      await api.post(`/api/sales/invoices/${invoice._id}/payment`, {
+      await api.post(`/sales/invoices/${invoice._id}/payment`, {
         amount: amt,
         method: payMethod,
         reference: payMethod === 'UPI' ? payRef : undefined,
@@ -412,7 +412,7 @@ export default function SalesList() {
     try {
       const params: Record<string, string> = { from: dateFilter, to: dateFilter };
       if (statusFilter !== 'All') params.status = statusFilter;
-      const res = await api.get('/api/sales/invoices', { params });
+      const res = await api.get('/sales/invoices', { params });
       setInvoices(res.data);
     } catch (err: unknown) {
       const e = err as { response?: { data?: { message?: string } } };

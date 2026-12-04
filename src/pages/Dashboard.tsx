@@ -1,4 +1,4 @@
-﻿import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth, canStock, canBill, canClose, isManager } from '../context/AuthContext';
 import api from '../services/api';
@@ -152,9 +152,20 @@ const Dashboard: React.FC = () => {
       .catch(() => setInvoiceSummary({ invoiceCount: 0, totalRevenue: 0, cashTotal: 0, creditTotal: 0 }))
       .finally(() => setLoadingInv(false));
 
-    // Row 2: shop dashboard summary — handle 404/501 gracefully
-    api.get<DashboardSummary>('/dashboard/summary')
-      .then(r => setDashSummary(r.data))
+    const isAdminSummaryRole = ['owner', 'admin', 'super_admin', 'shop_admin', 'finance_admin'].includes(role.toLowerCase());
+    const summaryPath = isAdminSummaryRole ? '/dashboard/summary' : '/dashboard/staff-summary';
+
+    // Row 2: shop dashboard summary — route non-admin staff to safe /staff-summary endpoint
+    api.get<any>(summaryPath)
+      .then(r => {
+        const d = r.data || {};
+        setDashSummary({
+          outstandingCredit: d.outstandingCredit ?? d.kpis?.outstandingFarmerBalance ?? 0,
+          activeCultures: d.activeCultures ?? 0,
+          lowStockCount: d.lowStockCount ?? d.lowStock?.length ?? 0,
+          pendingOrders: d.pendingOrders ?? d.pendingOrdersCount ?? d.kpis?.pendingOrdersCount ?? 0,
+        });
+      })
       .catch(() => setDashSummary({ outstandingCredit: 0, activeCultures: 0, lowStockCount: 0, pendingOrders: 0 }))
       .finally(() => setLoadingDash(false));
 
@@ -166,7 +177,7 @@ const Dashboard: React.FC = () => {
       })
       .catch(() => setRecentBills([]))
       .finally(() => setLoadingBills(false));
-  }, [today]);
+  }, [today, role]);
 
   const row1: StatCardProps[] = [
     { label: "Today's Bills",  value: invoiceSummary?.invoiceCount ?? 0,                          icon: <FileText size={18} />,    bg: 'bg-blue-500/10',    accent: 'text-blue-400',    loading: loadingInv  },

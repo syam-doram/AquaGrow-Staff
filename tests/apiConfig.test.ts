@@ -1,0 +1,51 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { normalizeRelativeApiPath, resolveApiBaseUrl } from '../src/services/apiConfig.ts';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const rootDir = path.resolve(__dirname, '..');
+
+test('Staff resolveApiBaseUrl requires explicit config and prevents staging -> production fallback', () => {
+  assert.throws(() => resolveApiBaseUrl({}), /Missing required VITE_API_BASE_URL/i);
+  assert.throws(
+    () =>
+      resolveApiBaseUrl({
+        VITE_API_BASE_URL: 'https://aquagrow.onrender.com/api',
+        VITE_APP_ENV: 'staging',
+      }),
+    /production host/i
+  );
+  assert.equal(
+    resolveApiBaseUrl({
+      VITE_API_BASE_URL: 'https://aquagrow-core-api-staging.onrender.com/api/',
+      VITE_APP_ENV: 'staging',
+    }),
+    'https://aquagrow-core-api-staging.onrender.com/api'
+  );
+});
+
+test('Staff normalizeRelativeApiPath prevents duplicate /api/api/ prefixes', () => {
+  const base = 'https://aquagrow-core-api-staging.onrender.com/api';
+  assert.equal(normalizeRelativeApiPath('/sales/invoices', base), '/sales/invoices');
+  assert.equal(normalizeRelativeApiPath('/api/sales/invoices', base), '/sales/invoices');
+  assert.equal(normalizeRelativeApiPath('invoices', base), '/invoices');
+});
+
+test('Staff source code contains no silent aquagrow.onrender.com URL or /api/ Double-Prefix api calls', async () => {
+  const pagesDir = path.join(rootDir, 'src', 'pages');
+  const servicesDir = path.join(rootDir, 'src', 'services');
+  const files = [
+    ...(await fs.readdir(servicesDir)).map((f) => path.join(servicesDir, f)),
+    ...(await fs.readdir(pagesDir)).map((f) => path.join(pagesDir, f)),
+  ];
+
+  for (const file of files) {
+    if (!/\.(ts|tsx)$/.test(file)) continue;
+    const text = await fs.readFile(file, 'utf8');
+    assert.equal(text.includes('https://aquagrow.onrender.com'), false, `Unexpected prod fallback in ${file}`);
+    assert.equal(/api\.(get|post|put|delete)\s*\(\s*['"`]\/api\//.test(text), false, `Unexpected /api/ call in ${file}`);
+  }
+});
