@@ -47,13 +47,19 @@ export default function Dashboard() {
   });
 
   useEffect(() => {
+    if (!role) return;
     let active = true;
     const load = async () => {
       setLoadingStats(true);
       const todayKey = todayIstKey();
-      const [salesRes, dashRes] = await Promise.allSettled([
-        api.get('/shop/sales', { params: { from: todayKey, to: todayKey, limit: 20 } }),
-        api.get('/shop/dashboard'),
+      const canViewTodaySales = canBill(role);
+      const isAdminDash = ['owner', 'admin', 'super_admin', 'finance_admin', 'operations_admin'].includes(role);
+      const [salesRes, dashRes, cultRes] = await Promise.allSettled([
+        canViewTodaySales
+          ? api.get('/shop/sales', { params: { from: todayKey, to: todayKey, limit: 20 } })
+          : Promise.resolve({ data: [] }),
+        api.get(isAdminDash ? '/shop/dashboard' : '/shop/dashboard/staff-summary'),
+        canViewTodaySales ? api.get('/shop/cultures', { params: { status: 'active' } }) : Promise.resolve({ data: [] }),
       ]);
 
       if (!active) return;
@@ -83,14 +89,21 @@ export default function Dashboard() {
         setRecentBills(list.slice(0, 6));
       }
 
+      const cultList =
+        cultRes.status === 'fulfilled'
+          ? (Array.isArray(cultRes.value.data) ? cultRes.value.data : cultRes.value.data?.cultures || cultRes.value.data?.items || [])
+          : [];
+
       if (dashRes.status === 'fulfilled') {
         const d = dashRes.value.data || {};
         setDashExtra({
-          activeCultures: d.activeCulturesCount ?? d.activeCultures ?? '—',
+          activeCultures: d.activeCulturesCount ?? d.activeCultures ?? (cultRes.status === 'fulfilled' ? cultList.length : '—'),
           lowStockCount: d.lowStockCount ?? d.lowStock?.length ?? '—',
           outstandingCredit:
             d.totalFarmerReceivables != null ? fmtRs(d.totalFarmerReceivables) : '—',
         });
+      } else if (cultRes.status === 'fulfilled') {
+        setDashExtra((prev) => ({ ...prev, activeCultures: cultList.length }));
       }
 
       setLoadingStats(false);
@@ -99,7 +112,7 @@ export default function Dashboard() {
     return () => {
       active = false;
     };
-  }, []);
+  }, [role]);
 
   const quickLinks = [
     ...(canBill(role)

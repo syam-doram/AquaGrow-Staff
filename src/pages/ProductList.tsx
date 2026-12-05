@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
-import { Package, Search, Loader2, AlertCircle, IndianRupee, RefreshCw } from 'lucide-react';
+import { Package, Search, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
+import { getPackageAndUnitRatesPaise, fmtPaise } from '../utils/billingHelpers';
 
 interface Product {
   _id: string;
@@ -105,7 +106,8 @@ const ProductList: React.FC = () => {
           {filtered.map((p: any) => {
             const sellable = p.sellableStockQuantity != null ? p.sellableStockQuantity : (p.stockQuantity ?? 0);
             const expired = Number(p.expiredStockQuantity || 0);
-            const rate = p.approvedSellingRatePaise != null ? p.approvedSellingRatePaise / 100 : p.approvedSellingRate;
+            const { packageRatePaise, baseUnitRatePaise, packageUnit, factor } = getPackageAndUnitRatesPaise(p);
+            const pkgsAvail = factor > 0 ? Math.round((sellable / factor) * 100) / 100 : sellable;
             return (
             <div key={p._id} className="bg-white/4 border border-white/8 rounded-2xl p-4 hover:border-white/16 transition">
               <div className="flex items-start justify-between mb-2">
@@ -130,7 +132,7 @@ const ProductList: React.FC = () => {
                     ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
                     : 'bg-red-500/15 text-red-300 border-red-500/25'
                 }`}>
-                  Sellable: {sellable} {p.baseStockUnit}
+                  Stock: {pkgsAvail} {packageUnit} ({sellable} {p.baseStockUnit})
                 </span>
                 {expired > 0 && (
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25">
@@ -148,16 +150,16 @@ const ProductList: React.FC = () => {
 
               <div className="border-t border-white/6 pt-3 mt-2 space-y-1.5">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-zinc-500">Approved Selling Rate</span>
-                  {rate
-                    ? <span className="text-sm font-bold text-emerald-400">{fmtRs(rate)} / {p.baseStockUnit}</span>
+                  <span className="text-xs text-zinc-500">Rate / {packageUnit} ({p.packSize || 1} {p.unit || p.baseStockUnit})</span>
+                  {packageRatePaise > 0
+                    ? <span className="text-sm font-bold text-emerald-400">{fmtPaise(packageRatePaise)} / {packageUnit}</span>
                     : <span className="text-xs text-amber-400 font-medium">Rate pending ⏳</span>
                   }
                 </div>
-                {p.packSize && p.packSize > 0 && rate && (
+                {p.allowLooseSale && packageRatePaise > 0 && factor > 0 && (
                   <div className="flex justify-between items-center">
-                    <span className="text-xs text-zinc-500">Per pack ({p.packSize}{p.baseStockUnit})</span>
-                    <span className="text-xs font-semibold text-emerald-300">{fmtRs(rate * p.packSize)}</span>
+                    <span className="text-xs text-zinc-500">Loose Rate / {p.baseStockUnit}</span>
+                    <span className="text-xs font-semibold text-sky-300">{fmtPaise(baseUnitRatePaise)} / {p.baseStockUnit}</span>
                   </div>
                 )}
                 {p.hsnCode && (

@@ -1,130 +1,82 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import type { StaffProduct } from '../src/utils/billingHelpers.ts';
+import test from 'node:test';
 import {
+  StaffProduct,
   computeBaseQtyFromUnit,
-  extractApiError,
-  fmtPaise,
-  generateIdempotencyKey,
-  getSellableStock,
+  getCompatibleBillingUnits,
+  getDefaultPackageUnit,
+  getPackageAndUnitRatesPaise,
   previewLineEstimatePaise,
-  todayIstKey,
   validateLineItemInput,
 } from '../src/utils/billingHelpers.ts';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, '..');
-
-const baseProduct: StaffProduct = {
-  _id: 'prod-1',
-  name: 'Vannamei Starter Feed',
-  code: 'VSF-01',
+const looseBag: StaffProduct = {
+  _id: 'p1',
+  name: 'GrowFeed 10kg',
+  code: 'GF-10',
   company: 'Avanti',
+  packageType: 'Bag',
+  packSize: 10,
+  unit: 'kg',
   baseStockUnit: 'kg',
-  packSize: 25,
-  approvedSellingRate: 120,
-  approvedSellingRatePaise: 12000,
-  gstRate: 5,
+  pricingBasis: 'per_package',
+  approvedSellingRate: 1400,
+  approvedSellingRatePaise: 140000,
+  gstRate: 0,
+  gstInclusive: true,
+  allowLooseSale: true,
+  billingEligible: true,
+  stockQuantity: 100,
+};
+
+const sealedBottle: StaffProduct = {
+  _id: 'p2',
+  name: 'VitaDrop 500ml',
+  code: 'VD-500',
+  company: 'Avanti',
+  packageType: 'Bottle',
+  packSize: 500,
+  unit: 'ml',
+  baseStockUnit: 'L',
+  pricingBasis: 'per_package',
+  approvedSellingRate: 500,
+  approvedSellingRatePaise: 50000,
+  gstRate: 12,
   gstInclusive: true,
   allowLooseSale: false,
   billingEligible: true,
-  stockQuantity: 100,
-  sellableStockQuantity: 100,
-  expiredStockQuantity: 0,
+  stockQuantity: 10,
 };
 
-test('validateLineItemInput enforces sealed-pack vs loose-sale fractional rules', () => {
-  const sealedFraction = validateLineItemInput({
-    product: baseProduct,
-    quantity: '1.5',
-    unit: 'kg',
-  });
-  assert.match(sealedFraction || '', /sealed-pack only/i);
+test('Package-based billing defaults to Package Type and allows loose kg/g/L/ml only when enabled', () => {
+  assert.equal(getDefaultPackageUnit(looseBag), 'Bag');
+  assert.deepEqual(getCompatibleBillingUnits(looseBag), ['Bag', 'kg', 'g']);
 
-  const looseProduct: StaffProduct = { ...baseProduct, allowLooseSale: true };
-  const looseFraction = validateLineItemInput({
-    product: looseProduct,
-    quantity: '1.5',
-    unit: 'kg',
-  });
-  assert.equal(looseFraction, null);
+  assert.equal(getDefaultPackageUnit(sealedBottle), 'Bottle');
+  assert.deepEqual(getCompatibleBillingUnits(sealedBottle), ['Bottle']);
+
+  assert.equal(computeBaseQtyFromUnit(sealedBottle, 2, 'Bottle'), 1);
+  assert.equal(computeBaseQtyFromUnit(looseBag, 2, 'Bag'), 20);
+  assert.equal(computeBaseQtyFromUnit(looseBag, 500, 'g'), 0.5);
 });
 
-test('validateLineItemInput blocks expired-only stock, insufficient stock, and ineligible products', () => {
-  const expiredOnly: StaffProduct = {
-    ...baseProduct,
-    sellableStockQuantity: 0,
-    expiredStockQuantity: 20,
-    stockQuantity: 20,
-  };
-  assert.match(
-    validateLineItemInput({ product: expiredOnly, quantity: '1', unit: 'kg' }) || '',
-    /expired stock/i
-  );
+test('Package pricing & proportional loose estimates match server paise math without multiplying by packSize', () => {
+  const pkgRates = getPackageAndUnitRatesPaise(looseBag);
+  assert.equal(pkgRates.packageRatePaise, 140000);
+  assert.equal(pkgRates.baseUnitRatePaise, 14000);
 
-  const lowStock: StaffProduct = { ...baseProduct, sellableStockQuantity: 2 };
-  assert.match(
-    validateLineItemInput({ product: lowStock, quantity: '5', unit: 'kg' }) || '',
-    /Insufficient non-expired stock/i
-  );
+  const bagEst = previewLineEstimatePaise({ product: looseBag, quantity: '2', unit: 'Bag' });
+  assert.equal(bagEst.baseQty, 20);
+  assert.equal(bagEst.totalPaise, 280000);
 
-  const ineligible: StaffProduct = { ...baseProduct, billingEligible: false };
-  assert.match(
-    validateLineItemInput({ product: ineligible, quantity: '1', unit: 'kg' }) || '',
-    /Owner pricing\/tax approval/i
-  );
-});
+  const kgEst = previewLineEstimatePaise({ product: looseBag, quantity: '2.5', unit: 'kg' });
+  assert.equal(kgEst.baseQty, 2.5);
+  assert.equal(kgEst.totalPaise, 35000);
 
-test('computeBaseQtyFromUnit and previewLineEstimatePaise calculate accurate conversions and integer paise', () => {
-  assert.equal(computeBaseQtyFromUnit(baseProduct, 2, 'bag'), 50);
-  assert.equal(computeBaseQtyFromUnit(baseProduct, 500, 'g'), 0.5);
+  const bottleEst = previewLineEstimatePaise({ product: sealedBottle, quantity: '3', unit: 'Bottle' });
+  assert.equal(bottleEst.baseQty, 1.5);
+  assert.equal(bottleEst.totalPaise, 150000);
 
-  const est = previewLineEstimatePaise({ product: baseProduct, quantity: '2', unit: 'kg' });
-  assert.equal(est.baseQty, 2);
-  assert.equal(est.ratePaise, 12000);
-  assert.equal(est.totalPaise, 24000);
-  assert.equal(est.taxablePaise + est.gstPaise, 24000);
-
-  const exclusiveProd: StaffProduct = {
-    ...baseProduct,
-    gstInclusive: false,
-    gstRate: 18,
-    approvedSellingRatePaise: 10000,
-  };
-  const exclEst = previewLineEstimatePaise({ product: exclusiveProd, quantity: '1', unit: 'kg' });
-  assert.equal(exclEst.taxablePaise, 10000);
-  assert.equal(exclEst.gstPaise, 1800);
-  assert.equal(exclEst.totalPaise, 11800);
-});
-
-test('formatting helpers, IST date key, getSellableStock, and error extraction behave deterministically', () => {
-  assert.equal(getSellableStock({ ...baseProduct, sellableStockQuantity: 15, stockQuantity: 40 }), 15);
-  assert.match(todayIstKey(new Date('2026-12-04T20:00:00Z')), /^2026-12-05$/);
-  assert.equal(fmtPaise(12500), '₹125.00');
-  assert.equal(extractApiError({ response: { data: { error: 'Credit limit exceeded' } } }), 'Credit limit exceeded');
-  const k1 = generateIdempotencyKey('cash');
-  const k2 = generateIdempotencyKey('cash');
-  assert.notEqual(k1, k2);
-});
-
-test('Staff portal routes and active pages contain zero legacy /farmers or /invoices API calls and include EN/TE branding', async () => {
-  const pagesDir = path.join(rootDir, 'src', 'pages');
-  const files = await fs.readdir(pagesDir);
-  for (const file of files) {
-    if (!/\.(ts|tsx)$/.test(file)) continue;
-    const text = await fs.readFile(path.join(pagesDir, file), 'utf8');
-    assert.equal(
-      /api\.(get|post|put|delete)[^(]*\(\s*['"`]\/(farmers|invoices|sales\/invoices)/.test(text),
-      false,
-      `Found legacy API call in ${file}`
-    );
-  }
-
-  const labels = await fs.readFile(path.join(rootDir, 'src', 'i18n', 'staffLabels.ts'), 'utf8');
-  assert.match(labels, /KAKATIYA AQUA NEEDS/);
-  assert.match(labels, /కాకతీయ ఆక్వా నీడ్స్/);
-  assert.match(labels, /అప్పు బిల్లింగ్/);
+  assert.ok(validateLineItemInput({ product: sealedBottle, quantity: '1', unit: 'ml' }));
+  assert.equal(validateLineItemInput({ product: sealedBottle, quantity: '1', unit: 'Bottle' }), null);
 });

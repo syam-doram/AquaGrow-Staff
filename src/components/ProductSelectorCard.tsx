@@ -11,7 +11,11 @@ import {
   BillingLineItem,
   StaffProduct,
   computeBaseQtyFromUnit,
+  fmtPaise,
   fmtRs,
+  getCompatibleBillingUnits,
+  getDefaultPackageUnit,
+  getPackageAndUnitRatesPaise,
   getSellableStock,
   previewLineEstimatePaise,
   validateLineItemInput,
@@ -95,7 +99,8 @@ export const ProductSelectorCard: React.FC<Props> = ({
                 const blocked = p.billingEligible === false;
                 const noValidStock = sellable <= 0;
                 const disabled = blocked || noValidStock;
-                const rate = p.approvedSellingRatePaise != null ? p.approvedSellingRatePaise / 100 : (p.approvedSellingRate || 0);
+                const { packageRatePaise, baseUnitRatePaise, packageUnit, factor } = getPackageAndUnitRatesPaise(p);
+                const pkgsAvail = factor > 0 ? Math.round((sellable / factor) * 100) / 100 : sellable;
 
                 return (
                   <button
@@ -123,16 +128,16 @@ export const ProductSelectorCard: React.FC<Props> = ({
                           </span>
                         ) : (
                           <span className="text-[10px] px-2 py-0.5 rounded-full bg-zinc-700/60 text-zinc-400">
-                            Whole Units
+                            Sealed {packageUnit}
                           </span>
                         )}
                       </div>
                       <div className="text-xs text-zinc-400 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
                         <span>
-                          Pack: {p.packSize ? `${p.packSize} ${p.baseStockUnit}` : p.unit || p.baseStockUnit}
+                          Pack: {packageUnit} ({p.packSize || 1} {p.unit || p.baseStockUnit})
                         </span>
                         <span className={noValidStock ? 'text-red-400 font-medium' : 'text-emerald-400'}>
-                          Stock: {sellable} {p.baseStockUnit}
+                          Stock: {pkgsAvail} {packageUnit} ({sellable} {p.baseStockUnit})
                         </span>
                         {expired > 0 && (
                           <span className="text-amber-400">
@@ -149,8 +154,13 @@ export const ProductSelectorCard: React.FC<Props> = ({
                     </div>
                     <div className="text-right shrink-0">
                       <span className="text-emerald-400 font-semibold text-sm">
-                        {rate > 0 ? `${fmtRs(rate)}/${p.baseStockUnit}` : 'Unpriced'}
+                        {packageRatePaise > 0 ? `${fmtPaise(packageRatePaise)}/${packageUnit}` : 'Unpriced'}
                       </span>
+                      {p.allowLooseSale && packageRatePaise > 0 && factor > 0 && (
+                        <span className="block text-[10px] text-sky-300">
+                          {fmtPaise(baseUnitRatePaise)}/{p.baseStockUnit} loose
+                        </span>
+                      )}
                       {!disabled && (
                         <span className="block text-[10px] text-zinc-500 mt-0.5">
                           <Plus size={10} className="inline" /> Add to bill
@@ -168,17 +178,16 @@ export const ProductSelectorCard: React.FC<Props> = ({
       {/* Selected Line Items */}
       {items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-white/10 py-6 text-center text-xs text-zinc-500">
-          Search and add products above. Qty defaults to 1.
+          Search and add products above. Default billing unit is sealed package (Qty = 1).
         </div>
       ) : (
         <div className="space-y-2.5">
           {items.map((item, idx) => {
             const p = item.product;
             const sellable = getSellableStock(p);
-            const hasBags = Boolean(p.packSize && p.packSize > 0);
-            const unitOptions = hasBags
-              ? Array.from(new Set([p.baseStockUnit, p.unit || 'bag', 'bag'].filter(Boolean)))
-              : [p.baseStockUnit];
+            const packageUnit = getDefaultPackageUnit(p);
+            const unitOptions = getCompatibleBillingUnits(p);
+            const { packageRatePaise } = getPackageAndUnitRatesPaise(p);
             const est = previewLineEstimatePaise(item);
             const err = validateLineItemInput(item);
             const qtyNum = Number(item.quantity) || 0;
@@ -213,7 +222,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
                       )}
                     </div>
                     <p className="text-[11px] text-zinc-400 mt-0.5">
-                      Rate: {fmtRs(est.ratePaise / 100)}/{p.baseStockUnit} · Avail: {sellable} {p.baseStockUnit} · GST {p.gstRate ?? 0}% · HSN {p.hsnCode || '—'}
+                      Pkg Rate: {fmtPaise(packageRatePaise)}/{packageUnit} ({p.packSize || 1} {p.unit || p.baseStockUnit}) · Avail: {sellable} {p.baseStockUnit} · GST {p.gstRate ?? 0}% · HSN {p.hsnCode || '—'}
                     </p>
                   </div>
                   <button
@@ -229,7 +238,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
                   <div>
                     <label className="block text-[10px] text-zinc-400 uppercase mb-1">
-                      Quantity {p.allowLooseSale ? '(Loose OK)' : '(Whole only)'}
+                      Quantity {p.allowLooseSale ? '(Loose OK)' : '(Whole Pkgs)'}
                     </label>
                     <input
                       type="number"
@@ -247,6 +256,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
                     <select
                       value={item.unit}
                       onChange={(e) => onUpdateUnit(idx, e.target.value)}
+                      data-testid={`unit-select-${p.code}`}
                       className="w-full bg-zinc-900 border border-white/15 rounded-lg px-2.5 py-1.5 text-sm text-white outline-none focus:border-emerald-500"
                     >
                       {unitOptions.map((u) => (
@@ -258,7 +268,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
                   </div>
 
                   <div className="text-xs text-zinc-400">
-                    <span className="block text-[10px] uppercase text-zinc-500">Base Qty</span>
+                    <span className="block text-[10px] uppercase text-zinc-500">Stock Deducted</span>
                     <span className="text-zinc-200 font-medium">
                       {baseEquivalent} {p.baseStockUnit}
                     </span>
