@@ -6,10 +6,16 @@ export interface StaffProduct {
   brand?: string;
   category?: string;
   hsnCode?: string;
+  packageType?: string;
+  pricingBasis?: 'per_package' | 'per_base_unit';
+  sellingRatePerPackagePaise?: number;
+  sellingRatePerBaseUnitPaise?: number;
+  baseUnitsPerPackage?: number;
   baseStockUnit: string;
   unit?: string;
   packSize?: number;
   mrp?: number;
+  mrpPerPackagePaise?: number;
   approvedSellingRate?: number;
   approvedSellingRatePaise?: number;
   sellingDiscountPercent?: number;
@@ -100,13 +106,110 @@ export function getSellableStock(p: StaffProduct): number {
   return Math.max(0, Number(p.stockQuantity ?? 0));
 }
 
+const CONTAINER_PKG_UNITS = new Set(['bag', 'bags', 'bottle', 'bottles', 'packet', 'packets', 'pkt', 'box', 'boxes', 'can', 'cans', 'piece', 'pieces', 'pcs', 'pc', 'unit', 'units', 'jar', 'tin', 'sachet']);
+
+export function isPackageUnitClient(unit?: string | null, packageType?: string | null): boolean {
+  const u = (unit || '').trim().toLowerCase();
+  if (!u) return false;
+  if (CONTAINER_PKG_UNITS.has(u)) return true;
+  return Boolean(packageType && u === packageType.trim().toLowerCase());
+}
+
+export function getDefaultPackageUnit(product: Pick<StaffProduct, 'packageType' | 'unit' | 'baseStockUnit'>): string {
+  if (product.packageType && product.packageType.trim()) return product.packageType.trim();
+  return 'Bag';
+}
+
+export function computeBaseUnitsPerPackageClient(product: StaffProduct): number {
+  if (product.baseUnitsPerPackage && Number(product.baseUnitsPerPackage) > 0) {
+    return Number(product.baseUnitsPerPackage);
+  }
+  const base = (product.baseStockUnit || '').trim().toLowerCase();
+  const packUnit = (product.unit || product.baseStockUnit || '').trim().toLowerCase();
+  const size = Number(product.packSize ?? 1);
+  const safeSize = Number.isFinite(size) && size > 0 ? size : 1;
+
+  if (!base || CONTAINER_PKG_UNITS.has(base)) {
+    if (['pcs', 'pc', 'piece', 'pieces'].includes(base) && ['pcs', 'pc', 'piece', 'pieces'].includes(packUnit)) {
+      return safeSize;
+    }
+    return 1;
+  }
+  if (packUnit === base) return safeSize;
+  if (base === 'kg' && ['g', 'gram', 'grams'].includes(packUnit)) return Math.round(safeSize * 0.001 * 1_000_000) / 1_000_000;
+  if (base === 'g' && ['kg', 'kgs'].includes(packUnit)) return Math.round(safeSize * 1000 * 1_000_000) / 1_000_000;
+  if (base === 'l' && packUnit === 'ml') return Math.round(safeSize * 0.001 * 1_000_000) / 1_000_000;
+  if (base === 'ml' && ['l', 'ltr', 'litre', 'litres'].includes(packUnit)) return Math.round(safeSize * 1000 * 1_000_000) / 1_000_000;
+  return safeSize;
+}
+
+export function getCompatibleBillingUnits(product: StaffProduct): string[] {
+  const pkgUnit = getDefaultPackageUnit(product);
+  if (!product.allowLooseSale) {
+    return [pkgUnit];
+  }
+  const base = (product.baseStockUnit || '').trim().toLowerCase();
+  const packU = (product.unit || '').trim().toLowerCase();
+  if (['kg', 'kgs', 'g', 'gram', 'grams'].includes(base) || ['kg', 'g'].includes(packU)) {
+    return Array.from(new Set([pkgUnit, 'kg', 'g']));
+  }
+  if (['l', 'ltr', 'litre', 'litres', 'ml'].includes(base) || ['l', 'ml'].includes(packU)) {
+    return Array.from(new Set([pkgUnit, 'L', 'ml']));
+  }
+  return Array.from(new Set([pkgUnit, product.baseStockUnit].filter(Boolean)));
+}
+
+export function getPackageAndUnitRatesPaise(product: StaffProduct): {
+  packageRatePaise: number;
+  baseUnitRatePaise: number;
+  packageUnit: string;
+  factor: number;
+} {
+  const packageUnit = getDefaultPackageUnit(product);
+  const factor = computeBaseUnitsPerPackageClient(product);
+  const rawPaise =
+    product.approvedSellingRatePaise != null
+      ? Number(product.approvedSellingRatePaise)
+      : Math.round((product.approvedSellingRate || 0) * 100);
+
+  if (product.sellingRatePerPackagePaise != null) {
+    const pkgRate = Number(product.sellingRatePerPackagePaise);
+    const unitRate = product.sellingRatePerBaseUnitPaise != null
+      ? Number(product.sellingRatePerBaseUnitPaise)
+      : (factor > 0 ? Math.round(pkgRate / factor) : pkgRate);
+    return { packageRatePaise: pkgRate, baseUnitRatePaise: unitRate, packageUnit, factor };
+  }
+
+  if (product.pricingBasis === 'per_base_unit') {
+    return {
+      packageRatePaise: Math.round(rawPaise * factor),
+      baseUnitRatePaise: rawPaise,
+      packageUnit,
+      factor,
+    };
+  }
+
+  // Default: package-based pricing
+  return {
+    packageRatePaise: rawPaise,
+    baseUnitRatePaise: factor > 0 ? Math.round(rawPaise / factor) : rawPaise,
+    packageUnit,
+    factor,
+  };
+}
+
 export function computeBaseQtyFromUnit(product: StaffProduct, qty: number, selectedUnit: string): number {
   const base = (product.baseStockUnit || '').trim().toLowerCase();
   const unit = (selectedUnit || base).trim().toLowerCase();
+  if (isPackageUnitClient(unit, product.packageType)) {
+    return Math.round(qty * computeBaseUnitsPerPackageClient(product) * 1_000_000) / 1_000_000;
+  }
   if (!unit || unit === base) return qty;
   if (base === 'kg' && ['g', 'gram', 'grams'].includes(unit)) return Math.round(qty * 0.001 * 1_000_000) / 1_000_000;
+  if (base === 'g' && ['kg', 'kgs'].includes(unit)) return Math.round(qty * 1000 * 1_000_000) / 1_000_000;
   if (base === 'l' && unit === 'ml') return Math.round(qty * 0.001 * 1_000_000) / 1_000_000;
-  if (product.packSize && product.packSize > 0) return Math.round(qty * product.packSize * 1_000_000) / 1_000_000;
+  if (base === 'ml' && ['l', 'ltr', 'litre', 'litres'].includes(unit)) return Math.round(qty * 1000 * 1_000_000) / 1_000_000;
+  if (product.packSize && product.packSize > 0) return Math.round(qty * computeBaseUnitsPerPackageClient(product) * 1_000_000) / 1_000_000;
   return qty;
 }
 
@@ -115,8 +218,19 @@ export function validateLineItemInput(item: BillingLineItem): string | null {
   if (!Number.isFinite(qty) || qty <= 0) {
     return `Enter a valid positive quantity for ${item.product.name}.`;
   }
-  if (!item.product.allowLooseSale && !Number.isInteger(qty)) {
-    return `"${item.product.name}" is sealed-pack only; fractional quantities require loose-sale approval.`;
+  if (!item.product.allowLooseSale) {
+    if (!Number.isInteger(qty)) {
+      return `"${item.product.name}" is sealed-pack only; fractional quantities require loose-sale approval.`;
+    }
+    if (!isPackageUnitClient(item.unit, item.product.packageType)) {
+      const factor = computeBaseUnitsPerPackageClient(item.product);
+      const isSingleUnitMatch =
+        (item.unit || '').trim().toLowerCase() === (item.product.baseStockUnit || '').trim().toLowerCase() &&
+        Math.abs(factor - 1) < 1e-6;
+      if (!isSingleUnitMatch) {
+        return `"${item.product.name}" is sealed-pack only; sell in whole ${getDefaultPackageUnit(item.product)}(s).`;
+      }
+    }
   }
   const baseQty = computeBaseQtyFromUnit(item.product, qty, item.unit);
   const avail = getSellableStock(item.product);
@@ -132,29 +246,29 @@ export function validateLineItemInput(item: BillingLineItem): string | null {
   return null;
 }
 
-/** Preview line amount in paise (server remains source of truth). */
+/** Preview line amount in paise using package-based default & proportional loose conversion (server remains source of truth). */
 export function previewLineEstimatePaise(item: BillingLineItem): {
   baseQty: number;
   ratePaise: number;
+  unitRatePaise: number;
   taxablePaise: number;
   gstPaise: number;
   totalPaise: number;
 } {
   const qty = Math.max(0, Number(item.quantity) || 0);
   const baseQty = computeBaseQtyFromUnit(item.product, qty, item.unit);
-  const ratePaise =
-    item.product.approvedSellingRatePaise != null
-      ? Number(item.product.approvedSellingRatePaise)
-      : Math.round((item.product.approvedSellingRate || 0) * 100);
-  const grossPaise = Math.round(ratePaise * baseQty);
+  const { packageRatePaise, factor } = getPackageAndUnitRatesPaise(item.product);
+  const pkgQty = factor > 0 ? baseQty / factor : qty;
+  const grossPaise = Math.round(packageRatePaise * pkgQty);
+  const unitRatePaise = qty > 0 ? Math.round(grossPaise / qty) : packageRatePaise;
   const gstPct = Number(item.product.gstRate || 0);
   if (item.product.gstInclusive !== false) {
     const taxablePaise = gstPct > 0 ? Math.round((grossPaise * 100) / (100 + gstPct)) : grossPaise;
     const gstPaise = grossPaise - taxablePaise;
-    return { baseQty, ratePaise, taxablePaise, gstPaise, totalPaise: grossPaise };
+    return { baseQty, ratePaise: packageRatePaise, unitRatePaise, taxablePaise, gstPaise, totalPaise: grossPaise };
   }
   const gstPaise = Math.round((grossPaise * gstPct) / 100);
-  return { baseQty, ratePaise, taxablePaise: grossPaise, gstPaise, totalPaise: grossPaise + gstPaise };
+  return { baseQty, ratePaise: packageRatePaise, unitRatePaise, taxablePaise: grossPaise, gstPaise, totalPaise: grossPaise + gstPaise };
 }
 
 export function generateIdempotencyKey(prefix = 'staff-bill'): string {

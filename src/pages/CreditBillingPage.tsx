@@ -20,6 +20,7 @@ import {
   fmtIstDate,
   fmtPaise,
   generateIdempotencyKey,
+  getDefaultPackageUnit,
   previewLineEstimatePaise,
   validateLineItemInput,
 } from '../utils/billingHelpers';
@@ -167,7 +168,7 @@ export default function CreditBillingPage() {
         next[idx] = { ...next[idx], quantity: String(curr + 1) };
         return next;
       }
-      return [...prev, { product, quantity: '1', unit: product.baseStockUnit || 'pcs' }];
+      return [...prev, { product, quantity: '1', unit: getDefaultPackageUnit(product) }];
     });
   };
 

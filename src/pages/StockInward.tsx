@@ -270,18 +270,25 @@ const StockInward: React.FC = () => {
   const handleFileAttachment = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    setAttachmentName(file.name);
-    if (file.size <= 2 * 1024 * 1024) {
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          setAttachmentUrl(reader.result);
-        }
-      };
-      reader.readAsDataURL(file);
-    } else {
-      setAttachmentUrl(`file://${file.name}`);
+    const allowedTypes = new Set(['application/pdf', 'image/jpeg', 'image/jpg', 'image/png', 'image/webp']);
+    if (file.type && !allowedTypes.has(file.type.toLowerCase())) {
+      setError('Invalid attachment file type. Only PDF, JPG, PNG, or WebP files are allowed.');
+      e.target.value = '';
+      return;
     }
+    if (file.size > 2 * 1024 * 1024) {
+      setError('Attachment file exceeds 2 MB limit. Compress the PDF/photo or paste an HTTPS link.');
+      e.target.value = '';
+      return;
+    }
+    setAttachmentName(file.name);
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setAttachmentUrl(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
   };
 
   const currentCumulativeForProduct = useMemo(() => {
@@ -435,6 +442,14 @@ const StockInward: React.FC = () => {
     }
     if (!lines.length) {
       setError('Add at least one product batch line to the supplier invoice.');
+      return;
+    }
+    const cleanAttach = attachmentUrl.trim();
+    if (
+      cleanAttach &&
+      !/^(https?:\/\/|data:(application\/pdf|image\/(jpeg|jpg|png|webp));base64,)/i.test(cleanAttach)
+    ) {
+      setError('Attachment must be a valid https:// / http:// URL or an uploaded PDF, JPG, PNG, or WebP file.');
       return;
     }
 

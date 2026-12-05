@@ -24,6 +24,7 @@ import {
   fmtPaise,
   fmtRs,
   generateIdempotencyKey,
+  getDefaultPackageUnit,
   previewLineEstimatePaise,
   todayIstKey,
   validateLineItemInput,
@@ -221,7 +222,7 @@ export default function CashBillingPage() {
         {
           product,
           quantity: '1',
-          unit: product.baseStockUnit || 'pcs',
+          unit: getDefaultPackageUnit(product),
         },
       ];
     });
