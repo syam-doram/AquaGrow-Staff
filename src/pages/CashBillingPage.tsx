@@ -256,7 +256,7 @@ export default function CashBillingPage() {
 
   const validationError = useMemo(() => {
     for (const item of items) {
-      const msg = validateLineItemInput(item);
+      const msg = validateLineItemInput(item, 'cash');
       if (msg) return msg;
     }
     return null;

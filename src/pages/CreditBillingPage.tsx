@@ -211,7 +211,7 @@ export default function CreditBillingPage() {
 
   const lineValidationError = useMemo(() => {
     for (const item of items) {
-      const msg = validateLineItemInput(item);
+      const msg = validateLineItemInput(item, 'credit');
       if (msg) return msg;
     }
     return null;

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
 import { ClipboardCheck, AlertCircle, Loader2, CheckCircle2, X } from 'lucide-react';
+import { formatUnitForDisplay, isValidStockUnit } from '../utils/billingHelpers';
 
 interface Product { _id: string; name: string; baseStockUnit: string; }
 
@@ -88,7 +89,9 @@ const DayClose: React.FC = () => {
             {products.map(p => (
               <div key={p._id} className="grid grid-cols-3 items-center px-4 py-3">
                 <span className="text-sm text-white font-medium">{p.name}</span>
-                <span className="text-xs text-zinc-500 text-center">{p.baseStockUnit}</span>
+                <span className={`text-xs text-center ${isValidStockUnit(p.baseStockUnit) ? 'text-zinc-500' : 'text-rose-400'}`}>
+                  {formatUnitForDisplay(p.baseStockUnit)}
+                </span>
                 <div className="flex justify-end">
                   <input
                     type="number" min="0" step="any"

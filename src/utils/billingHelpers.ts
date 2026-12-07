@@ -128,17 +128,107 @@ export function getSellableStock(p: StaffProduct): number {
   return Math.max(0, Number(p.stockQuantity ?? 0));
 }
 
-const CONTAINER_PKG_UNITS = new Set(['bag', 'bags', 'bottle', 'bottles', 'packet', 'packets', 'pkt', 'box', 'boxes', 'can', 'cans', 'piece', 'pieces', 'pcs', 'pc', 'unit', 'units', 'jar', 'tin', 'sachet']);
+const CONTAINER_PKG_UNITS = new Set([
+  'bag', 'bags', 'bottle', 'bottles', 'packet', 'packets', 'pkt', 'pkts',
+  'box', 'boxes', 'can', 'cans', 'piece', 'pieces', 'pcs', 'pc', 'unit',
+  'units', 'jar', 'jars', 'tin', 'tins', 'sachet', 'sachets', 'pouch',
+  'pouches', 'drum', 'drums', 'bucket', 'buckets',
+]);
+
+const WEIGHT_UNITS = new Set(['kg', 'kgs', 'g', 'gram', 'grams']);
+const VOLUME_UNITS = new Set(['l', 'ltr', 'litre', 'litres', 'ml']);
+const LOOSE_MEASUREMENT_UNITS = new Set([...WEIGHT_UNITS, ...VOLUME_UNITS]);
+
+const CANONICAL_UNITS: Record<string, string> = {
+  kg: 'kg', kgs: 'kg',
+  g: 'g', gram: 'g', grams: 'g',
+  l: 'L', ltr: 'L', litre: 'L', litres: 'L',
+  ml: 'ml',
+  pcs: 'pcs', pc: 'pcs', piece: 'Piece', pieces: 'Piece',
+  unit: 'Unit', units: 'Unit',
+  bag: 'Bag', bags: 'Bag',
+  bottle: 'Bottle', bottles: 'Bottle',
+  packet: 'Packet', packets: 'Packet', pkt: 'Packet', pkts: 'Packet',
+  box: 'Box', boxes: 'Box',
+  can: 'Can', cans: 'Can',
+  jar: 'Jar', jars: 'Jar',
+  tin: 'Tin', tins: 'Tin',
+  sachet: 'Sachet', sachets: 'Sachet',
+  pouch: 'Pouch', pouches: 'Pouch',
+  drum: 'Drum', drums: 'Drum',
+  bucket: 'Bucket', buckets: 'Bucket',
+};
+
+const PLURAL_PACKAGE_LABELS: Record<string, string> = {
+  Bag: 'Bags',
+  Bottle: 'Bottles',
+  Packet: 'Packets',
+  Box: 'Boxes',
+  Can: 'Cans',
+  Jar: 'Jars',
+  Tin: 'Tins',
+  Sachet: 'Sachets',
+  Pouch: 'Pouches',
+  Drum: 'Drums',
+  Bucket: 'Buckets',
+  Piece: 'Pieces',
+  Unit: 'Units',
+};
+
+export function isValidStockUnit(unit?: string | null): boolean {
+  const u = (unit ?? '').trim().toLowerCase();
+  if (!u || /^\d+(\.\d+)?$/.test(u)) return false;
+  return LOOSE_MEASUREMENT_UNITS.has(u) || CONTAINER_PKG_UNITS.has(u);
+}
+
+export function isLooseMeasurementUnit(unit?: string | null): boolean {
+  const u = (unit ?? '').trim().toLowerCase();
+  return LOOSE_MEASUREMENT_UNITS.has(u);
+}
+
+export function normalizeDisplayUnit(unit?: string | null): string | null {
+  if (!isValidStockUnit(unit)) return null;
+  const key = unit!.trim().toLowerCase();
+  return CANONICAL_UNITS[key] ?? unit!.trim();
+}
+
+export function formatUnitForDisplay(unit?: string | null): string {
+  const normalized = normalizeDisplayUnit(unit);
+  if (normalized) return normalized;
+  const raw = (unit ?? '').trim();
+  return raw ? `Invalid unit (${raw})` : 'Unset unit';
+}
+
+export function formatQtyNumber(value: number): string {
+  if (!Number.isFinite(value)) return '0';
+  const rounded = Math.round(value * 100) / 100;
+  return String(Object.is(rounded, -0) ? 0 : rounded);
+}
+
+export function formatPackageLabel(packageType: string | undefined | null, qty: number): string {
+  const singular = normalizeDisplayUnit(packageType) || 'Bag';
+  if (Math.abs(qty - 1) < 1e-6) return singular;
+  return PLURAL_PACKAGE_LABELS[singular] ?? `${singular}s`;
+}
+
+function getUnitFamily(unit?: string | null): 'weight' | 'volume' | 'count' | null {
+  const u = (unit ?? '').trim().toLowerCase();
+  if (!isValidStockUnit(u)) return null;
+  if (WEIGHT_UNITS.has(u)) return 'weight';
+  if (VOLUME_UNITS.has(u)) return 'volume';
+  return 'count';
+}
 
 export function isPackageUnitClient(unit?: string | null, packageType?: string | null): boolean {
   const u = (unit || '').trim().toLowerCase();
   if (!u) return false;
   if (CONTAINER_PKG_UNITS.has(u)) return true;
-  return Boolean(packageType && u === packageType.trim().toLowerCase());
+  return Boolean(packageType && isValidStockUnit(packageType) && u === packageType.trim().toLowerCase());
 }
 
 export function getDefaultPackageUnit(product: Pick<StaffProduct, 'packageType' | 'unit' | 'baseStockUnit'>): string {
-  if (product.packageType && product.packageType.trim()) return product.packageType.trim();
+  const normalizedPkg = normalizeDisplayUnit(product.packageType);
+  if (normalizedPkg) return normalizedPkg;
   return 'Bag';
 }
 
@@ -147,38 +237,134 @@ export function computeBaseUnitsPerPackageClient(product: StaffProduct): number 
     return Number(product.baseUnitsPerPackage);
   }
   const base = (product.baseStockUnit || '').trim().toLowerCase();
+  if (!isValidStockUnit(base)) {
+    return 1;
+  }
   const packUnit = (product.unit || product.baseStockUnit || '').trim().toLowerCase();
   const size = Number(product.packSize ?? 1);
   const safeSize = Number.isFinite(size) && size > 0 ? size : 1;
 
-  if (!base || CONTAINER_PKG_UNITS.has(base)) {
+  if (CONTAINER_PKG_UNITS.has(base)) {
     if (['pcs', 'pc', 'piece', 'pieces'].includes(base) && ['pcs', 'pc', 'piece', 'pieces'].includes(packUnit)) {
       return safeSize;
     }
     return 1;
   }
-  if (packUnit === base) return safeSize;
-  if (base === 'kg' && ['g', 'gram', 'grams'].includes(packUnit)) return Math.round(safeSize * 0.001 * 1_000_000) / 1_000_000;
-  if (base === 'g' && ['kg', 'kgs'].includes(packUnit)) return Math.round(safeSize * 1000 * 1_000_000) / 1_000_000;
-  if (base === 'l' && packUnit === 'ml') return Math.round(safeSize * 0.001 * 1_000_000) / 1_000_000;
-  if (base === 'ml' && ['l', 'ltr', 'litre', 'litres'].includes(packUnit)) return Math.round(safeSize * 1000 * 1_000_000) / 1_000_000;
+  const normBase = normalizeDisplayUnit(base)?.toLowerCase() ?? base;
+  const normPack = normalizeDisplayUnit(packUnit)?.toLowerCase() ?? packUnit;
+  if (normPack === normBase) return safeSize;
+  if (normBase === 'kg' && normPack === 'g') return Math.round(safeSize * 0.001 * 1_000_000) / 1_000_000;
+  if (normBase === 'g' && normPack === 'kg') return Math.round(safeSize * 1000 * 1_000_000) / 1_000_000;
+  if (normBase === 'l' && normPack === 'ml') return Math.round(safeSize * 0.001 * 1_000_000) / 1_000_000;
+  if (normBase === 'ml' && normPack === 'l') return Math.round(safeSize * 1000 * 1_000_000) / 1_000_000;
   return safeSize;
 }
 
 export function getCompatibleBillingUnits(product: StaffProduct): string[] {
   const pkgUnit = getDefaultPackageUnit(product);
-  if (!product.allowLooseSale) {
+  if (!product.allowLooseSale || !isValidStockUnit(product.baseStockUnit)) {
     return [pkgUnit];
   }
   const base = (product.baseStockUnit || '').trim().toLowerCase();
   const packU = (product.unit || '').trim().toLowerCase();
-  if (['kg', 'kgs', 'g', 'gram', 'grams'].includes(base) || ['kg', 'g'].includes(packU)) {
+  if (WEIGHT_UNITS.has(base) || WEIGHT_UNITS.has(packU)) {
     return Array.from(new Set([pkgUnit, 'kg', 'g']));
   }
-  if (['l', 'ltr', 'litre', 'litres', 'ml'].includes(base) || ['l', 'ml'].includes(packU)) {
+  if (VOLUME_UNITS.has(base) || VOLUME_UNITS.has(packU)) {
     return Array.from(new Set([pkgUnit, 'L', 'ml']));
   }
-  return Array.from(new Set([pkgUnit, product.baseStockUnit].filter(Boolean)));
+  const cleanBase = normalizeDisplayUnit(product.baseStockUnit);
+  return Array.from(new Set([pkgUnit, ...(cleanBase ? [cleanBase] : [])]));
+}
+
+export function formatPackDescriptor(
+  product: Pick<StaffProduct, 'packageType' | 'packSize' | 'unit' | 'baseStockUnit'>
+): string {
+  const pkgUnit = getDefaultPackageUnit(product);
+  const unitCandidate = normalizeDisplayUnit(product.unit) || normalizeDisplayUnit(product.baseStockUnit);
+  if (!unitCandidate) {
+    return `${pkgUnit} (Unit config invalid)`;
+  }
+  const size = Number(product.packSize ?? 1);
+  const safeSize = Number.isFinite(size) && size > 0 ? size : 1;
+  return `${pkgUnit} (${formatQtyNumber(safeSize)} ${unitCandidate})`;
+}
+
+export function formatAvailableStockDisplay(product: StaffProduct): {
+  sellable: number;
+  pkgsAvail: number;
+  packageLabel: string;
+  primaryText: string;
+  looseText: string | null;
+  displayText: string;
+  hasInvalidUnit: boolean;
+} {
+  const sellable = getSellableStock(product);
+  const hasInvalidUnit = !isValidStockUnit(product.baseStockUnit);
+  const factor = computeBaseUnitsPerPackageClient(product);
+  const pkgsAvail = factor > 0 ? Math.round((sellable / factor) * 100) / 100 : sellable;
+  const pkgUnit = getDefaultPackageUnit(product);
+  const packageLabel = formatPackageLabel(pkgUnit, pkgsAvail);
+  const primaryText = `${formatQtyNumber(pkgsAvail)} ${packageLabel}`;
+
+  const cleanBase = normalizeDisplayUnit(product.baseStockUnit);
+  const hasLooseFraction = Math.abs(pkgsAvail - Math.round(pkgsAvail)) > 1e-4;
+  const showLoose =
+    !hasInvalidUnit &&
+    cleanBase !== null &&
+    isLooseMeasurementUnit(cleanBase) &&
+    cleanBase.toLowerCase() !== pkgUnit.toLowerCase() &&
+    (Boolean(product.allowLooseSale) || hasLooseFraction);
+
+  const looseText = showLoose ? `${formatQtyNumber(sellable)} ${cleanBase}` : null;
+  const displayText = looseText ? `${primaryText} (${looseText})` : primaryText;
+
+  return {
+    sellable,
+    pkgsAvail,
+    packageLabel,
+    primaryText,
+    looseText,
+    displayText,
+    hasInvalidUnit,
+  };
+}
+
+export function formatExpiredStockDisplay(product: StaffProduct): string | null {
+  const expired = Math.max(0, Number(product.expiredStockQuantity || 0));
+  if (expired <= 0) return null;
+  const factor = computeBaseUnitsPerPackageClient(product);
+  const expiredPkgs = factor > 0 ? Math.round((expired / factor) * 100) / 100 : expired;
+  const pkgUnit = getDefaultPackageUnit(product);
+  const primary = `${formatQtyNumber(expiredPkgs)} ${formatPackageLabel(pkgUnit, expiredPkgs)}`;
+  const cleanBase = normalizeDisplayUnit(product.baseStockUnit);
+  const hasLooseFraction = Math.abs(expiredPkgs - Math.round(expiredPkgs)) > 1e-4;
+  if (
+    cleanBase &&
+    isLooseMeasurementUnit(cleanBase) &&
+    cleanBase.toLowerCase() !== pkgUnit.toLowerCase() &&
+    (Boolean(product.allowLooseSale) || hasLooseFraction)
+  ) {
+    return `${primary} (${formatQtyNumber(expired)} ${cleanBase})`;
+  }
+  return primary;
+}
+
+function hasDualModePricingFields(product: StaffProduct): boolean {
+  return (
+    product.cashSellingRate !== undefined ||
+    product.cashSellingRatePaise !== undefined ||
+    product.cashSellingRatePerPackagePaise !== undefined ||
+    product.cashSellingRatePerBaseUnitPaise !== undefined ||
+    product.cashRateApproved !== undefined ||
+    product.cashBillingEligible !== undefined ||
+    product.creditSellingRate !== undefined ||
+    product.creditSellingRatePaise !== undefined ||
+    product.creditSellingRatePerPackagePaise !== undefined ||
+    product.creditSellingRatePerBaseUnitPaise !== undefined ||
+    product.creditRateApproved !== undefined ||
+    product.creditBillingEligible !== undefined
+  );
 }
 
 export function getPackageAndUnitRatesPaise(
@@ -239,6 +425,11 @@ export function getPackageAndUnitRatesPaise(
     };
   }
 
+  // If the product carries dual-mode cash/credit fields, never leak the other mode or legacy fallback rate.
+  if (hasDualModePricingFields(product)) {
+    return { packageRatePaise: 0, baseUnitRatePaise: 0, packageUnit, factor };
+  }
+
   const rawPaise =
     product.approvedSellingRatePaise != null
       ? Number(product.approvedSellingRatePaise)
@@ -270,22 +461,118 @@ export function getPackageAndUnitRatesPaise(
   };
 }
 
+export function isProductConfigurationInvalid(product: StaffProduct): boolean {
+  if (product.isActive === false) return true;
+  if (product.configValid === false || product.invalidProductConfiguration === true) return true;
+  if (product.taxVerified === false || product.taxClassificationStatus === 'invalid') return true;
+  if (!isValidStockUnit(product.baseStockUnit)) return true;
+  if (product.unit != null && product.unit.trim() !== '' && !isValidStockUnit(product.unit)) return true;
+  if (product.packageType != null && product.packageType.trim() !== '' && !isValidStockUnit(product.packageType)) {
+    return true;
+  }
+  if (product.packSize != null && (!Number.isFinite(Number(product.packSize)) || Number(product.packSize) <= 0)) {
+    return true;
+  }
+  if (
+    product.baseUnitsPerPackage != null &&
+    (!Number.isFinite(Number(product.baseUnitsPerPackage)) || Number(product.baseUnitsPerPackage) <= 0)
+  ) {
+    return true;
+  }
+  const baseFam = getUnitFamily(product.baseStockUnit);
+  const packFam = product.unit ? getUnitFamily(product.unit) : null;
+  if (
+    baseFam &&
+    packFam &&
+    ((baseFam === 'weight' && packFam === 'volume') || (baseFam === 'volume' && packFam === 'weight'))
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function getProductBillingStatus(
+  product: StaffProduct,
+  billingMode: 'cash' | 'credit' = 'cash'
+): {
+  enabled: boolean;
+  reasons: ProductDisableReason[];
+  primaryReason: ProductDisableReason | null;
+  packageRatePaise: number;
+  baseUnitRatePaise: number;
+  packageUnit: string;
+  factor: number;
+  sellable: number;
+  expired: number;
+} {
+  const sellable = getSellableStock(product);
+  const expired = Math.max(0, Number(product.expiredStockQuantity || 0));
+  const rates = getPackageAndUnitRatesPaise(product, billingMode);
+  const reasons: ProductDisableReason[] = [];
+
+  if (isProductConfigurationInvalid(product)) {
+    reasons.push('Invalid Product Configuration');
+  }
+
+  if (sellable <= 0) {
+    reasons.push(expired > 0 ? 'Expired Stock' : 'Out of Stock');
+  }
+
+  const modeExplicitEligible =
+    billingMode === 'credit' ? product.creditBillingEligible : product.cashBillingEligible;
+  const modeExplicitRateApproved =
+    billingMode === 'credit' ? product.creditRateApproved : product.cashRateApproved;
+
+  let rateApproved: boolean;
+  if (typeof modeExplicitRateApproved === 'boolean') {
+    rateApproved = modeExplicitRateApproved && rates.packageRatePaise > 0;
+  } else if (typeof modeExplicitEligible === 'boolean') {
+    rateApproved = modeExplicitEligible && rates.packageRatePaise > 0;
+  } else if (hasDualModePricingFields(product)) {
+    rateApproved = rates.packageRatePaise > 0;
+  } else {
+    rateApproved = rates.packageRatePaise > 0 && product.billingEligible !== false;
+  }
+
+  if (!rateApproved) {
+    reasons.push(billingMode === 'credit' ? 'Credit Rate Not Approved' : 'Cash Rate Not Approved');
+  }
+
+  return {
+    enabled: reasons.length === 0,
+    reasons,
+    primaryReason: reasons[0] ?? null,
+    ...rates,
+    sellable,
+    expired,
+  };
+}
+
 export function computeBaseQtyFromUnit(product: StaffProduct, qty: number, selectedUnit: string): number {
   const base = (product.baseStockUnit || '').trim().toLowerCase();
   const unit = (selectedUnit || base).trim().toLowerCase();
   if (isPackageUnitClient(unit, product.packageType)) {
     return Math.round(qty * computeBaseUnitsPerPackageClient(product) * 1_000_000) / 1_000_000;
   }
-  if (!unit || unit === base) return qty;
-  if (base === 'kg' && ['g', 'gram', 'grams'].includes(unit)) return Math.round(qty * 0.001 * 1_000_000) / 1_000_000;
-  if (base === 'g' && ['kg', 'kgs'].includes(unit)) return Math.round(qty * 1000 * 1_000_000) / 1_000_000;
-  if (base === 'l' && unit === 'ml') return Math.round(qty * 0.001 * 1_000_000) / 1_000_000;
-  if (base === 'ml' && ['l', 'ltr', 'litre', 'litres'].includes(unit)) return Math.round(qty * 1000 * 1_000_000) / 1_000_000;
+  const normBase = normalizeDisplayUnit(base)?.toLowerCase() ?? base;
+  const normUnit = normalizeDisplayUnit(unit)?.toLowerCase() ?? unit;
+  if (!normUnit || normUnit === normBase) return qty;
+  if (normBase === 'kg' && normUnit === 'g') return Math.round(qty * 0.001 * 1_000_000) / 1_000_000;
+  if (normBase === 'g' && normUnit === 'kg') return Math.round(qty * 1000 * 1_000_000) / 1_000_000;
+  if (normBase === 'l' && normUnit === 'ml') return Math.round(qty * 0.001 * 1_000_000) / 1_000_000;
+  if (normBase === 'ml' && normUnit === 'l') return Math.round(qty * 1000 * 1_000_000) / 1_000_000;
   if (product.packSize && product.packSize > 0) return Math.round(qty * computeBaseUnitsPerPackageClient(product) * 1_000_000) / 1_000_000;
   return qty;
 }
 
-export function validateLineItemInput(item: BillingLineItem): string | null {
+export function validateLineItemInput(
+  item: BillingLineItem,
+  billingMode: 'cash' | 'credit' = 'cash'
+): string | null {
+  const status = getProductBillingStatus(item.product, billingMode);
+  if (status.reasons.includes('Invalid Product Configuration')) {
+    return `"${item.product.name}" has an Invalid Product Configuration and cannot be billed until fixed by Admin.`;
+  }
   const qty = Number(item.quantity);
   if (!Number.isFinite(qty) || qty <= 0) {
     return `Enter a valid positive quantity for ${item.product.name}.`;
@@ -300,20 +587,27 @@ export function validateLineItemInput(item: BillingLineItem): string | null {
         (item.unit || '').trim().toLowerCase() === (item.product.baseStockUnit || '').trim().toLowerCase() &&
         Math.abs(factor - 1) < 1e-6;
       if (!isSingleUnitMatch) {
-        return `"${item.product.name}" is sealed-pack only; sell in whole ${getDefaultPackageUnit(item.product)}(s).`;
+        return `"${item.product.name}" is sealed-pack only; sell in whole ${formatPackageLabel(getDefaultPackageUnit(item.product), 2)}.`;
       }
     }
   }
   const baseQty = computeBaseQtyFromUnit(item.product, qty, item.unit);
   const avail = getSellableStock(item.product);
-  if (avail <= 0 && (item.product.expiredStockQuantity ?? 0) > 0) {
-    return `"${item.product.name}" has only expired stock and cannot be sold (FEFO).`;
+  if (avail <= 0 && status.expired > 0) {
+    return `"${item.product.name}" cannot be sold: Expired Stock (FEFO).`;
+  }
+  if (avail <= 0) {
+    return `"${item.product.name}" is Out of Stock.`;
   }
   if (baseQty > avail) {
-    return `Insufficient non-expired stock for "${item.product.name}". Available: ${avail} ${item.product.baseStockUnit}.`;
+    const stockDisplay = formatAvailableStockDisplay(item.product);
+    return `Insufficient non-expired stock for "${item.product.name}". Available: ${stockDisplay.displayText}.`;
   }
-  if (item.product.billingEligible === false) {
-    return `"${item.product.name}" requires Owner pricing/tax approval before billing.`;
+  if (status.reasons.includes('Cash Rate Not Approved')) {
+    return `"${item.product.name}" cannot be billed: Cash Rate Not Approved.`;
+  }
+  if (status.reasons.includes('Credit Rate Not Approved')) {
+    return `"${item.product.name}" cannot be billed: Credit Rate Not Approved.`;
   }
   return null;
 }
