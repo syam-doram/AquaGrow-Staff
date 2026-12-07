@@ -10,6 +10,18 @@ export interface StaffProduct {
   pricingBasis?: 'per_package' | 'per_base_unit';
   sellingRatePerPackagePaise?: number;
   sellingRatePerBaseUnitPaise?: number;
+  cashSellingRate?: number | null;
+  cashSellingRatePaise?: number | null;
+  cashSellingRatePerPackagePaise?: number | null;
+  cashSellingRatePerBaseUnitPaise?: number | null;
+  cashRateApproved?: boolean;
+  cashBillingEligible?: boolean;
+  creditSellingRate?: number | null;
+  creditSellingRatePaise?: number | null;
+  creditSellingRatePerPackagePaise?: number | null;
+  creditSellingRatePerBaseUnitPaise?: number | null;
+  creditRateApproved?: boolean;
+  creditBillingEligible?: boolean;
   baseUnitsPerPackage?: number;
   baseStockUnit: string;
   unit?: string;
@@ -25,6 +37,9 @@ export interface StaffProduct {
   taxClassificationStatus?: string;
   taxVerified?: boolean;
   billingEligible?: boolean;
+  configValid?: boolean;
+  invalidProductConfiguration?: boolean;
+  disabledReason?: string | null;
   stockQuantity?: number;
   sellableStockQuantity?: number;
   expiredStockQuantity?: number;
@@ -39,6 +54,13 @@ export interface StaffProduct {
   };
   isActive?: boolean;
 }
+
+export type ProductDisableReason =
+  | 'Out of Stock'
+  | 'Expired Stock'
+  | 'Cash Rate Not Approved'
+  | 'Credit Rate Not Approved'
+  | 'Invalid Product Configuration';
 
 export interface BillingLineItem {
   product: StaffProduct;
@@ -159,7 +181,10 @@ export function getCompatibleBillingUnits(product: StaffProduct): string[] {
   return Array.from(new Set([pkgUnit, product.baseStockUnit].filter(Boolean)));
 }
 
-export function getPackageAndUnitRatesPaise(product: StaffProduct): {
+export function getPackageAndUnitRatesPaise(
+  product: StaffProduct,
+  billingMode: 'cash' | 'credit' = 'cash'
+): {
   packageRatePaise: number;
   baseUnitRatePaise: number;
   packageUnit: string;
@@ -167,6 +192,53 @@ export function getPackageAndUnitRatesPaise(product: StaffProduct): {
 } {
   const packageUnit = getDefaultPackageUnit(product);
   const factor = computeBaseUnitsPerPackageClient(product);
+
+  const modePkgPaise =
+    billingMode === 'credit'
+      ? product.creditSellingRatePerPackagePaise
+      : product.cashSellingRatePerPackagePaise;
+  const modeUnitPaise =
+    billingMode === 'credit'
+      ? product.creditSellingRatePerBaseUnitPaise
+      : product.cashSellingRatePerBaseUnitPaise;
+  const modeRawPaise =
+    billingMode === 'credit'
+      ? (product.creditSellingRatePaise != null
+          ? Number(product.creditSellingRatePaise)
+          : product.creditSellingRate != null
+            ? Math.round(Number(product.creditSellingRate) * 100)
+            : null)
+      : (product.cashSellingRatePaise != null
+          ? Number(product.cashSellingRatePaise)
+          : product.cashSellingRate != null
+            ? Math.round(Number(product.cashSellingRate) * 100)
+            : null);
+
+  if (modePkgPaise != null) {
+    const pkgRate = Number(modePkgPaise);
+    const unitRate = modeUnitPaise != null
+      ? Number(modeUnitPaise)
+      : (factor > 0 ? Math.round(pkgRate / factor) : pkgRate);
+    return { packageRatePaise: pkgRate, baseUnitRatePaise: unitRate, packageUnit, factor };
+  }
+
+  if (modeRawPaise != null) {
+    if (product.pricingBasis === 'per_base_unit') {
+      return {
+        packageRatePaise: Math.round(modeRawPaise * factor),
+        baseUnitRatePaise: modeRawPaise,
+        packageUnit,
+        factor,
+      };
+    }
+    return {
+      packageRatePaise: modeRawPaise,
+      baseUnitRatePaise: factor > 0 ? Math.round(modeRawPaise / factor) : modeRawPaise,
+      packageUnit,
+      factor,
+    };
+  }
+
   const rawPaise =
     product.approvedSellingRatePaise != null
       ? Number(product.approvedSellingRatePaise)
@@ -247,7 +319,10 @@ export function validateLineItemInput(item: BillingLineItem): string | null {
 }
 
 /** Preview line amount in paise using package-based default & proportional loose conversion (server remains source of truth). */
-export function previewLineEstimatePaise(item: BillingLineItem): {
+export function previewLineEstimatePaise(
+  item: BillingLineItem,
+  billingMode: 'cash' | 'credit' = 'cash'
+): {
   baseQty: number;
   ratePaise: number;
   unitRatePaise: number;
@@ -257,12 +332,16 @@ export function previewLineEstimatePaise(item: BillingLineItem): {
 } {
   const qty = Math.max(0, Number(item.quantity) || 0);
   const baseQty = computeBaseQtyFromUnit(item.product, qty, item.unit);
-  const { packageRatePaise, factor } = getPackageAndUnitRatesPaise(item.product);
+  const { packageRatePaise, factor } = getPackageAndUnitRatesPaise(item.product, billingMode);
   const pkgQty = factor > 0 ? baseQty / factor : qty;
   const grossPaise = Math.round(packageRatePaise * pkgQty);
   const unitRatePaise = qty > 0 ? Math.round(grossPaise / qty) : packageRatePaise;
   const gstPct = Number(item.product.gstRate || 0);
-  if (item.product.gstInclusive !== false) {
+  const hasDualModeRate =
+    billingMode === 'credit'
+      ? item.product.creditSellingRatePerPackagePaise != null || item.product.creditSellingRatePaise != null
+      : item.product.cashSellingRatePerPackagePaise != null || item.product.cashSellingRatePaise != null;
+  if (hasDualModeRate || item.product.gstInclusive !== false) {
     const taxablePaise = gstPct > 0 ? Math.round((grossPaise * 100) / (100 + gstPct)) : grossPaise;
     const gstPaise = grossPaise - taxablePaise;
     return { baseQty, ratePaise: packageRatePaise, unitRatePaise, taxablePaise, gstPaise, totalPaise: grossPaise };

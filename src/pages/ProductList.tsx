@@ -106,7 +106,8 @@ const ProductList: React.FC = () => {
           {filtered.map((p: any) => {
             const sellable = p.sellableStockQuantity != null ? p.sellableStockQuantity : (p.stockQuantity ?? 0);
             const expired = Number(p.expiredStockQuantity || 0);
-            const { packageRatePaise, baseUnitRatePaise, packageUnit, factor } = getPackageAndUnitRatesPaise(p);
+            const { packageRatePaise: cashPkgPaise, baseUnitRatePaise: cashUnitPaise, packageUnit, factor } = getPackageAndUnitRatesPaise(p, 'cash');
+            const { packageRatePaise: creditPkgPaise, baseUnitRatePaise: creditUnitPaise } = getPackageAndUnitRatesPaise(p, 'credit');
             const pkgsAvail = factor > 0 ? Math.round((sellable / factor) * 100) / 100 : sellable;
             return (
             <div key={p._id} className="bg-white/4 border border-white/8 rounded-2xl p-4 hover:border-white/16 transition">
@@ -150,16 +151,25 @@ const ProductList: React.FC = () => {
 
               <div className="border-t border-white/6 pt-3 mt-2 space-y-1.5">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-zinc-500">Rate / {packageUnit} ({p.packSize || 1} {p.unit || p.baseStockUnit})</span>
-                  {packageRatePaise > 0
-                    ? <span className="text-sm font-bold text-emerald-400">{fmtPaise(packageRatePaise)} / {packageUnit}</span>
+                  <span className="text-xs text-zinc-500">Cash Rate / {packageUnit} (GST Incl.)</span>
+                  {cashPkgPaise > 0
+                    ? <span className="text-sm font-bold text-emerald-400">{fmtPaise(cashPkgPaise)} / {packageUnit}</span>
                     : <span className="text-xs text-amber-400 font-medium">Rate pending ⏳</span>
                   }
                 </div>
-                {p.allowLooseSale && packageRatePaise > 0 && factor > 0 && (
+                <div className="flex justify-between items-center">
+                  <span className="text-xs text-zinc-500">Credit Rate / {packageUnit} (GST Incl.)</span>
+                  {creditPkgPaise > 0
+                    ? <span className="text-sm font-bold text-amber-300">{fmtPaise(creditPkgPaise)} / {packageUnit}</span>
+                    : <span className="text-xs text-amber-400 font-medium">Rate pending ⏳</span>
+                  }
+                </div>
+                {p.allowLooseSale && (cashPkgPaise > 0 || creditPkgPaise > 0) && factor > 0 && (
                   <div className="flex justify-between items-center">
-                    <span className="text-xs text-zinc-500">Loose Rate / {p.baseStockUnit}</span>
-                    <span className="text-xs font-semibold text-sky-300">{fmtPaise(baseUnitRatePaise)} / {p.baseStockUnit}</span>
+                    <span className="text-xs text-zinc-500">Loose / {p.baseStockUnit}</span>
+                    <span className="text-xs font-semibold text-sky-300">
+                      Cash {fmtPaise(cashUnitPaise)} · Credit {fmtPaise(creditUnitPaise)}
+                    </span>
                   </div>
                 )}
                 {p.hsnCode && (
@@ -182,7 +192,7 @@ const ProductList: React.FC = () => {
       )}
 
       <p className="text-xs text-zinc-600 text-center pt-2">
-        {filtered.length} of {products.length} products shown · Purchase costs are not shown to staff
+        {filtered.length} of {products.length} products shown · Purchase costs, discounts, profit and margins are confidential
       </p>
     </div>
   );

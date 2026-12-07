@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  StaffProduct,
+  type StaffProduct,
   computeBaseQtyFromUnit,
   getCompatibleBillingUnits,
   getDefaultPackageUnit,
@@ -79,4 +79,47 @@ test('Package pricing & proportional loose estimates match server paise math wit
 
   assert.ok(validateLineItemInput({ product: sealedBottle, quantity: '1', unit: 'ml' }));
   assert.equal(validateLineItemInput({ product: sealedBottle, quantity: '1', unit: 'Bottle' }), null);
+});
+
+test('Cash vs Credit approved MRP-discount selling rates are applied distinctly and never add GST twice', () => {
+  const dualProd: StaffProduct = {
+    _id: 'p-dual',
+    name: 'ProFeed 25kg',
+    code: 'PF-25',
+    company: 'Avanti',
+    packageType: 'Bag',
+    packSize: 25,
+    unit: 'kg',
+    baseStockUnit: 'kg',
+    pricingBasis: 'per_package',
+    mrp: 1500,
+    mrpPerPackagePaise: 150000,
+    cashSellingRate: 1350,
+    cashSellingRatePaise: 135000,
+    cashSellingRatePerPackagePaise: 135000,
+    cashSellingRatePerBaseUnitPaise: 5400,
+    creditSellingRate: 1425,
+    creditSellingRatePaise: 142500,
+    creditSellingRatePerPackagePaise: 142500,
+    creditSellingRatePerBaseUnitPaise: 5700,
+    gstRate: 5,
+    gstInclusive: true,
+    allowLooseSale: true,
+    billingEligible: true,
+    stockQuantity: 100,
+  };
+
+  assert.equal(getPackageAndUnitRatesPaise(dualProd, 'cash').packageRatePaise, 135000);
+  assert.equal(getPackageAndUnitRatesPaise(dualProd, 'credit').packageRatePaise, 142500);
+
+  const cashEst = previewLineEstimatePaise({ product: dualProd, quantity: '1', unit: 'Bag' }, 'cash');
+  assert.equal(cashEst.totalPaise, 135000);
+  assert.equal(cashEst.taxablePaise + cashEst.gstPaise, 135000);
+
+  const creditEst = previewLineEstimatePaise({ product: dualProd, quantity: '1', unit: 'Bag' }, 'credit');
+  assert.equal(creditEst.totalPaise, 142500);
+  assert.equal(creditEst.taxablePaise + creditEst.gstPaise, 142500);
+
+  const looseCreditEst = previewLineEstimatePaise({ product: dualProd, quantity: '5', unit: 'kg' }, 'credit');
+  assert.equal(looseCreditEst.totalPaise, 28500);
 });

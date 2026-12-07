@@ -187,7 +187,7 @@ export default function CreditBillingPage() {
   const estimateTotals = useMemo(() => {
     return items.reduce(
       (acc, item) => {
-        const est = previewLineEstimatePaise(item);
+        const est = previewLineEstimatePaise(item, 'credit');
         return {
           taxablePaise: acc.taxablePaise + est.taxablePaise,
           gstPaise: acc.gstPaise + est.gstPaise,
@@ -568,6 +568,7 @@ export default function CreditBillingPage() {
         <ProductSelectorCard
           products={products}
           items={items}
+          billingMode="credit"
           onAddProduct={addProduct}
           onUpdateQty={updateQty}
           onUpdateUnit={updateUnit}

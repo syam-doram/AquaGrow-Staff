@@ -25,6 +25,7 @@ import { useStaffI18n } from '../i18n/staffLabels';
 interface Props {
   products: StaffProduct[];
   items: BillingLineItem[];
+  billingMode?: 'cash' | 'credit';
   onAddProduct: (product: StaffProduct) => void;
   onUpdateQty: (idx: number, qty: string) => void;
   onUpdateUnit: (idx: number, unit: string) => void;
@@ -34,6 +35,7 @@ interface Props {
 export const ProductSelectorCard: React.FC<Props> = ({
   products,
   items,
+  billingMode = 'cash',
   onAddProduct,
   onUpdateQty,
   onUpdateUnit,
@@ -69,7 +71,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
           {t('productsSection')}
         </label>
         <span className="text-[11px] text-zinc-500">
-          Default qty = 1 · Server-verified FEFO &amp; integer paise GST
+          {billingMode === 'credit' ? 'Approved Credit Selling Rate (GST Incl.)' : 'Approved Cash Selling Rate (GST Incl.)'} · Server-verified FEFO
         </span>
       </div>
 
@@ -99,7 +101,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
                 const blocked = p.billingEligible === false;
                 const noValidStock = sellable <= 0;
                 const disabled = blocked || noValidStock;
-                const { packageRatePaise, baseUnitRatePaise, packageUnit, factor } = getPackageAndUnitRatesPaise(p);
+                const { packageRatePaise, baseUnitRatePaise, packageUnit, factor } = getPackageAndUnitRatesPaise(p, billingMode);
                 const pkgsAvail = factor > 0 ? Math.round((sellable / factor) * 100) / 100 : sellable;
 
                 return (
@@ -187,8 +189,8 @@ export const ProductSelectorCard: React.FC<Props> = ({
             const sellable = getSellableStock(p);
             const packageUnit = getDefaultPackageUnit(p);
             const unitOptions = getCompatibleBillingUnits(p);
-            const { packageRatePaise } = getPackageAndUnitRatesPaise(p);
-            const est = previewLineEstimatePaise(item);
+            const { packageRatePaise } = getPackageAndUnitRatesPaise(p, billingMode);
+            const est = previewLineEstimatePaise(item, billingMode);
             const err = validateLineItemInput(item);
             const qtyNum = Number(item.quantity) || 0;
             const baseEquivalent = computeBaseQtyFromUnit(p, qtyNum, item.unit);
