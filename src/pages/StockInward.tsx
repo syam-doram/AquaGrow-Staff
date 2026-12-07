@@ -22,6 +22,7 @@ import {
   type CascadeProductItem,
   type StagedInvoiceLine,
 } from '../utils/stockInwardHelpers';
+import { formatPackDescriptor, formatUnitForDisplay } from '../utils/billingHelpers';
 
 interface LineDraft {
   receivedPackages: string;
@@ -790,8 +791,7 @@ const StockInward: React.FC = () => {
                       : ' [Outside Selected PO]';
                     return (
                       <option key={p._id} value={p._id}>
-                        {p.code} — {p.name} ({p.packageType || 'Bag'} · {p.packSize || 1}{' '}
-                        {p.unit || p.baseStockUnit})
+                        {p.code} — {p.name} ({formatPackDescriptor(p)})
                         {tag}
                       </option>
                     );
@@ -812,7 +812,7 @@ const StockInward: React.FC = () => {
                 <div>
                   <span className="text-[10px] uppercase text-zinc-500 block">Pack Size (Read-Only)</span>
                   <span className="font-bold text-white" data-testid="inward-readonly-pack-size">
-                    {selectedProduct.packSize || 1} {selectedProduct.unit || selectedProduct.baseStockUnit}
+                    {formatPackDescriptor(selectedProduct)}
                   </span>
                 </div>
                 <div>
@@ -1081,7 +1081,7 @@ const StockInward: React.FC = () => {
                           </p>
                           <p className="text-[11px] text-zinc-400">
                             {l.brandName} · {l.category} · <span className="text-emerald-400">{l.packageType}</span> ({l.packSize}{' '}
-                            {l.measurementUnit})
+                            {formatUnitForDisplay(l.measurementUnit)})
                           </p>
                         </td>
                         <td className="py-2.5 pr-3 font-mono text-[11px]">
@@ -1247,7 +1247,7 @@ const StockInward: React.FC = () => {
                             <td className="py-2 pr-2">
                               <div className="font-semibold text-white">{it.productName}</div>
                               <div className="text-zinc-400">
-                                {it.packageType} ({it.packSize} {it.measurementUnit}) · Batch{' '}
+                                {it.packageType} ({it.packSize} {formatUnitForDisplay(it.measurementUnit)}) · Batch{' '}
                                 <span className="font-mono text-zinc-200">{it.batchNumber}</span>
                               </div>
                             </td>

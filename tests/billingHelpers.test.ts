@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  StaffProduct,
+  type StaffProduct,
   computeBaseQtyFromUnit,
+  formatAvailableStockDisplay,
+  formatExpiredStockDisplay,
+  formatPackDescriptor,
   getCompatibleBillingUnits,
   getDefaultPackageUnit,
   getPackageAndUnitRatesPaise,
+  getProductBillingStatus,
+  isValidStockUnit,
   previewLineEstimatePaise,
   validateLineItemInput,
 } from '../src/utils/billingHelpers.ts';
@@ -79,4 +84,181 @@ test('Package pricing & proportional loose estimates match server paise math wit
 
   assert.ok(validateLineItemInput({ product: sealedBottle, quantity: '1', unit: 'ml' }));
   assert.equal(validateLineItemInput({ product: sealedBottle, quantity: '1', unit: 'Bottle' }), null);
+});
+
+test('Cash vs Credit approved MRP-discount selling rates are applied distinctly and never add GST twice', () => {
+  const dualProd: StaffProduct = {
+    _id: 'p-dual',
+    name: 'ProFeed 25kg',
+    code: 'PF-25',
+    company: 'Avanti',
+    packageType: 'Bag',
+    packSize: 25,
+    unit: 'kg',
+    baseStockUnit: 'kg',
+    pricingBasis: 'per_package',
+    mrp: 1500,
+    mrpPerPackagePaise: 150000,
+    cashSellingRate: 1350,
+    cashSellingRatePaise: 135000,
+    cashSellingRatePerPackagePaise: 135000,
+    cashSellingRatePerBaseUnitPaise: 5400,
+    creditSellingRate: 1425,
+    creditSellingRatePaise: 142500,
+    creditSellingRatePerPackagePaise: 142500,
+    creditSellingRatePerBaseUnitPaise: 5700,
+    gstRate: 5,
+    gstInclusive: true,
+    allowLooseSale: true,
+    billingEligible: true,
+    stockQuantity: 100,
+  };
+
+  assert.equal(getPackageAndUnitRatesPaise(dualProd, 'cash').packageRatePaise, 135000);
+  assert.equal(getPackageAndUnitRatesPaise(dualProd, 'credit').packageRatePaise, 142500);
+
+  const cashEst = previewLineEstimatePaise({ product: dualProd, quantity: '1', unit: 'Bag' }, 'cash');
+  assert.equal(cashEst.totalPaise, 135000);
+  assert.equal(cashEst.taxablePaise + cashEst.gstPaise, 135000);
+
+  const creditEst = previewLineEstimatePaise({ product: dualProd, quantity: '1', unit: 'Bag' }, 'credit');
+  assert.equal(creditEst.totalPaise, 142500);
+  assert.equal(creditEst.taxablePaise + creditEst.gstPaise, 142500);
+
+  const looseCreditEst = previewLineEstimatePaise({ product: dualProd, quantity: '5', unit: 'kg' }, 'credit');
+  assert.equal(looseCreditEst.totalPaise, 28500);
+});
+
+test('Invalid baseStockUnit values ("5", "1", "2") are flagged without silent migration and never render "0 Packet (0 5)"', () => {
+  for (const invalidUnit of ['5', '1', '2', '', '   ']) {
+    assert.equal(isValidStockUnit(invalidUnit), false);
+  }
+  for (const validUnit of ['kg', 'g', 'L', 'ml', 'Bag', 'Bottle', 'Packet', 'Box', 'Can', 'pcs']) {
+    assert.equal(isValidStockUnit(validUnit), true);
+  }
+
+  const brokenPacket: StaffProduct = {
+    _id: 'p-broken',
+    name: 'Mineral Mix',
+    code: 'MM-5',
+    company: 'Test',
+    packageType: 'Packet',
+    packSize: 1,
+    baseStockUnit: '5',
+    cashSellingRatePerPackagePaise: 50000,
+    creditSellingRatePerPackagePaise: 52000,
+    sellableStockQuantity: 0,
+    allowLooseSale: false,
+    billingEligible: true,
+  };
+
+  const stockDisplay = formatAvailableStockDisplay(brokenPacket);
+  assert.equal(stockDisplay.displayText, '0 Packets');
+  assert.equal(stockDisplay.displayText.includes('0 5'), false);
+  assert.equal(stockDisplay.hasInvalidUnit, true);
+  assert.equal(formatPackDescriptor(brokenPacket), 'Packet (Unit config invalid)');
+  assert.deepEqual(getCompatibleBillingUnits(brokenPacket), ['Packet']);
+
+  const status = getProductBillingStatus(brokenPacket, 'cash');
+  assert.equal(status.enabled, false);
+  assert.ok(status.reasons.includes('Invalid Product Configuration'));
+  assert.ok(status.reasons.includes('Out of Stock'));
+  assert.match(validateLineItemInput({ product: brokenPacket, quantity: '1', unit: 'Packet' }, 'cash') || '', /Invalid Product Configuration/i);
+});
+
+test('Stock displays clearly as Bags, Bottles, Packets, Boxes, or Cans and shows loose KG/L only when applicable', () => {
+  const sealedBags: StaffProduct = {
+    _id: 'p-bags',
+    name: 'Feed 25kg',
+    code: 'FD-25',
+    company: 'Avanti',
+    packageType: 'Bag',
+    packSize: 25,
+    unit: 'kg',
+    baseStockUnit: 'kg',
+    allowLooseSale: false,
+    sellableStockQuantity: 50,
+    cashSellingRatePerPackagePaise: 180000,
+  };
+  assert.equal(formatAvailableStockDisplay(sealedBags).displayText, '2 Bags');
+
+  const looseBags: StaffProduct = { ...sealedBags, allowLooseSale: true };
+  assert.equal(formatAvailableStockDisplay(looseBags).displayText, '2 Bags (50 kg)');
+
+  const oneBox: StaffProduct = {
+    _id: 'p-box',
+    name: 'Kit Box',
+    code: 'KB-1',
+    company: 'Avanti',
+    packageType: 'Box',
+    packSize: 10,
+    unit: 'pcs',
+    baseStockUnit: 'pcs',
+    allowLooseSale: false,
+    sellableStockQuantity: 10,
+    cashSellingRatePerPackagePaise: 90000,
+  };
+  assert.equal(formatAvailableStockDisplay(oneBox).displayText, '1 Box');
+
+  const fiveCans: StaffProduct = {
+    _id: 'p-can',
+    name: 'Liquid Can',
+    code: 'LC-5',
+    company: 'Avanti',
+    packageType: 'Can',
+    packSize: 5,
+    unit: 'L',
+    baseStockUnit: 'L',
+    allowLooseSale: false,
+    sellableStockQuantity: 25,
+    cashSellingRatePerPackagePaise: 120000,
+  };
+  assert.equal(formatAvailableStockDisplay(fiveCans).displayText, '5 Cans');
+});
+
+test('Staff Cash and Credit billing enable valid products independently and show exact disabled reasons', () => {
+  const cashOnly: StaffProduct = {
+    _id: 'p-cash-only',
+    name: 'Cash Special',
+    code: 'CS-1',
+    company: 'Avanti',
+    packageType: 'Bottle',
+    packSize: 1,
+    unit: 'L',
+    baseStockUnit: 'L',
+    cashSellingRatePerPackagePaise: 85000,
+    creditSellingRatePerPackagePaise: null,
+    approvedSellingRatePaise: 85000,
+    sellableStockQuantity: 4,
+    billingEligible: true,
+  };
+  const cashStatus = getProductBillingStatus(cashOnly, 'cash');
+  assert.equal(cashStatus.enabled, true);
+  assert.deepEqual(cashStatus.reasons, []);
+
+  const creditStatus = getProductBillingStatus(cashOnly, 'credit');
+  assert.equal(creditStatus.enabled, false);
+  assert.equal(creditStatus.packageRatePaise, 0);
+  assert.deepEqual(creditStatus.reasons, ['Credit Rate Not Approved']);
+
+  const creditOnly: StaffProduct = {
+    ...cashOnly,
+    _id: 'p-credit-only',
+    cashSellingRatePerPackagePaise: 0,
+    creditSellingRatePerPackagePaise: 92000,
+  };
+  assert.equal(getProductBillingStatus(creditOnly, 'credit').enabled, true);
+  assert.deepEqual(getProductBillingStatus(creditOnly, 'cash').reasons, ['Cash Rate Not Approved']);
+
+  const expiredOnly: StaffProduct = {
+    ...cashOnly,
+    _id: 'p-expired',
+    creditSellingRatePerPackagePaise: 90000,
+    sellableStockQuantity: 0,
+    expiredStockQuantity: 3,
+  };
+  const expiredStatus = getProductBillingStatus(expiredOnly, 'cash');
+  assert.equal(expiredStatus.enabled, false);
+  assert.deepEqual(expiredStatus.reasons, ['Expired Stock']);
+  assert.equal(formatExpiredStockDisplay(expiredOnly), '3 Bottles');
 });

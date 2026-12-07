@@ -243,7 +243,7 @@ export default function CashBillingPage() {
   const estimateTotals = useMemo(() => {
     return items.reduce(
       (acc, item) => {
-        const est = previewLineEstimatePaise(item);
+        const est = previewLineEstimatePaise(item, 'cash');
         return {
           taxablePaise: acc.taxablePaise + est.taxablePaise,
           gstPaise: acc.gstPaise + est.gstPaise,
@@ -256,7 +256,7 @@ export default function CashBillingPage() {
 
   const validationError = useMemo(() => {
     for (const item of items) {
-      const msg = validateLineItemInput(item);
+      const msg = validateLineItemInput(item, 'cash');
       if (msg) return msg;
     }
     return null;
@@ -627,6 +627,7 @@ export default function CashBillingPage() {
         <ProductSelectorCard
           products={products}
           items={items}
+          billingMode="cash"
           onAddProduct={addProduct}
           onUpdateQty={updateQty}
           onUpdateUnit={updateUnit}

@@ -1,7 +1,16 @@
 import React, { useState, useEffect } from 'react';
 import api from '../services/api';
 import { Package, Search, Loader2, AlertCircle, RefreshCw } from 'lucide-react';
-import { getPackageAndUnitRatesPaise, fmtPaise } from '../utils/billingHelpers';
+import {
+  fmtPaise,
+  formatAvailableStockDisplay,
+  formatExpiredStockDisplay,
+  formatPackDescriptor,
+  getPackageAndUnitRatesPaise,
+  getProductBillingStatus,
+  isLooseMeasurementUnit,
+  normalizeDisplayUnit,
+} from '../utils/billingHelpers';
 
 interface Product {
   _id: string;
@@ -104,10 +113,21 @@ const ProductList: React.FC = () => {
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {filtered.map((p: any) => {
-            const sellable = p.sellableStockQuantity != null ? p.sellableStockQuantity : (p.stockQuantity ?? 0);
-            const expired = Number(p.expiredStockQuantity || 0);
-            const { packageRatePaise, baseUnitRatePaise, packageUnit, factor } = getPackageAndUnitRatesPaise(p);
-            const pkgsAvail = factor > 0 ? Math.round((sellable / factor) * 100) / 100 : sellable;
+            const stockDisplay = formatAvailableStockDisplay(p);
+            const expiredDisplay = formatExpiredStockDisplay(p);
+            const packDesc = formatPackDescriptor(p);
+            const cashStatus = getProductBillingStatus(p, 'cash');
+            const creditStatus = getProductBillingStatus(p, 'credit');
+            const { packageRatePaise: cashPkgPaise, baseUnitRatePaise: cashUnitPaise, packageUnit, factor } = getPackageAndUnitRatesPaise(p, 'cash');
+            const { packageRatePaise: creditPkgPaise, baseUnitRatePaise: creditUnitPaise } = getPackageAndUnitRatesPaise(p, 'credit');
+            const cleanBaseUnit = normalizeDisplayUnit(p.baseStockUnit);
+            const showLooseRates = Boolean(
+              p.allowLooseSale &&
+                (cashPkgPaise > 0 || creditPkgPaise > 0) &&
+                factor > 0 &&
+                cleanBaseUnit &&
+                isLooseMeasurementUnit(cleanBaseUnit)
+            );
             return (
             <div key={p._id} className="bg-white/4 border border-white/8 rounded-2xl p-4 hover:border-white/16 transition">
               <div className="flex items-start justify-between mb-2">
@@ -128,15 +148,15 @@ const ProductList: React.FC = () => {
 
               <div className="flex items-center gap-1.5 flex-wrap mb-2">
                 <span className={`text-[10px] px-2 py-0.5 rounded-full border ${
-                  sellable > 0
+                  stockDisplay.sellable > 0
                     ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/25'
                     : 'bg-red-500/15 text-red-300 border-red-500/25'
                 }`}>
-                  Stock: {pkgsAvail} {packageUnit} ({sellable} {p.baseStockUnit})
+                  Stock: {stockDisplay.displayText}
                 </span>
-                {expired > 0 && (
+                {expiredDisplay && (
                   <span className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 border border-amber-500/25">
-                    Expired excl: {expired}
+                    Expired excl: {expiredDisplay}
                   </span>
                 )}
                 <span className={`text-[10px] px-2 py-0.5 rounded-full border ${
@@ -146,20 +166,38 @@ const ProductList: React.FC = () => {
                 }`}>
                   {p.allowLooseSale ? 'Loose Sale OK' : 'Sealed Only'}
                 </span>
+                {(cashStatus.reasons.includes('Invalid Product Configuration') || creditStatus.reasons.includes('Invalid Product Configuration')) && (
+                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/25">
+                    Invalid Product Configuration
+                  </span>
+                )}
               </div>
 
               <div className="border-t border-white/6 pt-3 mt-2 space-y-1.5">
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-zinc-500">Rate / {packageUnit} ({p.packSize || 1} {p.unit || p.baseStockUnit})</span>
-                  {packageRatePaise > 0
-                    ? <span className="text-sm font-bold text-emerald-400">{fmtPaise(packageRatePaise)} / {packageUnit}</span>
-                    : <span className="text-xs text-amber-400 font-medium">Rate pending ⏳</span>
+                  <span className="text-xs text-zinc-500">Pack</span>
+                  <span className="text-xs text-zinc-300">{packDesc}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-xs text-zinc-500">Cash Rate / {packageUnit} (GST Incl.)</span>
+                  {cashPkgPaise > 0
+                    ? <span className="text-sm font-bold text-emerald-400">{fmtPaise(cashPkgPaise)} / {packageUnit}</span>
+                    : <span className="text-xs text-amber-400 font-medium">Cash Rate Not Approved</span>
                   }
                 </div>
-                {p.allowLooseSale && packageRatePaise > 0 && factor > 0 && (
+                <div className="flex justify-between items-center">
+                  <span className="text-xs text-zinc-500">Credit Rate / {packageUnit} (GST Incl.)</span>
+                  {creditPkgPaise > 0
+                    ? <span className="text-sm font-bold text-amber-300">{fmtPaise(creditPkgPaise)} / {packageUnit}</span>
+                    : <span className="text-xs text-amber-400 font-medium">Credit Rate Not Approved</span>
+                  }
+                </div>
+                {showLooseRates && cleanBaseUnit && (
                   <div className="flex justify-between items-center">
-                    <span className="text-xs text-zinc-500">Loose Rate / {p.baseStockUnit}</span>
-                    <span className="text-xs font-semibold text-sky-300">{fmtPaise(baseUnitRatePaise)} / {p.baseStockUnit}</span>
+                    <span className="text-xs text-zinc-500">Loose / {cleanBaseUnit}</span>
+                    <span className="text-xs font-semibold text-sky-300">
+                      Cash {fmtPaise(cashUnitPaise)} · Credit {fmtPaise(creditUnitPaise)}
+                    </span>
                   </div>
                 )}
                 {p.hsnCode && (
@@ -182,7 +220,7 @@ const ProductList: React.FC = () => {
       )}
 
       <p className="text-xs text-zinc-600 text-center pt-2">
-        {filtered.length} of {products.length} products shown · Purchase costs are not shown to staff
+        {filtered.length} of {products.length} products shown · Purchase costs, discounts, profit and margins are confidential
       </p>
     </div>
   );

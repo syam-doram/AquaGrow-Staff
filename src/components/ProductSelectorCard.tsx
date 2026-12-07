@@ -13,10 +13,19 @@ import {
   computeBaseQtyFromUnit,
   fmtPaise,
   fmtRs,
+  formatAvailableStockDisplay,
+  formatExpiredStockDisplay,
+  formatPackDescriptor,
+  formatPackageLabel,
+  formatQtyNumber,
   getCompatibleBillingUnits,
   getDefaultPackageUnit,
   getPackageAndUnitRatesPaise,
-  getSellableStock,
+  getProductBillingStatus,
+  isLooseMeasurementUnit,
+  isPackageUnitClient,
+  isValidStockUnit,
+  normalizeDisplayUnit,
   previewLineEstimatePaise,
   validateLineItemInput,
 } from '../utils/billingHelpers';
@@ -25,6 +34,7 @@ import { useStaffI18n } from '../i18n/staffLabels';
 interface Props {
   products: StaffProduct[];
   items: BillingLineItem[];
+  billingMode?: 'cash' | 'credit';
   onAddProduct: (product: StaffProduct) => void;
   onUpdateQty: (idx: number, qty: string) => void;
   onUpdateUnit: (idx: number, unit: string) => void;
@@ -34,6 +44,7 @@ interface Props {
 export const ProductSelectorCard: React.FC<Props> = ({
   products,
   items,
+  billingMode = 'cash',
   onAddProduct,
   onUpdateQty,
   onUpdateUnit,
@@ -69,7 +80,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
           {t('productsSection')}
         </label>
         <span className="text-[11px] text-zinc-500">
-          Default qty = 1 · Server-verified FEFO &amp; integer paise GST
+          {billingMode === 'credit' ? 'Approved Credit Selling Rate (GST Incl.)' : 'Approved Cash Selling Rate (GST Incl.)'} · Server-verified FEFO
         </span>
       </div>
 
@@ -94,13 +105,13 @@ export const ProductSelectorCard: React.FC<Props> = ({
               <div className="p-4 text-center text-xs text-zinc-500">No matching products found</div>
             ) : (
               filtered.slice(0, 25).map((p) => {
-                const sellable = getSellableStock(p);
-                const expired = Number(p.expiredStockQuantity || 0);
-                const blocked = p.billingEligible === false;
-                const noValidStock = sellable <= 0;
-                const disabled = blocked || noValidStock;
-                const { packageRatePaise, baseUnitRatePaise, packageUnit, factor } = getPackageAndUnitRatesPaise(p);
-                const pkgsAvail = factor > 0 ? Math.round((sellable / factor) * 100) / 100 : sellable;
+                const status = getProductBillingStatus(p, billingMode);
+                const stockDisplay = formatAvailableStockDisplay(p);
+                const packDesc = formatPackDescriptor(p);
+                const expiredDisplay = formatExpiredStockDisplay(p);
+                const disabled = !status.enabled;
+                const { packageRatePaise, baseUnitRatePaise, packageUnit, factor } = status;
+                const cleanBaseUnit = normalizeDisplayUnit(p.baseStockUnit);
 
                 return (
                   <button
@@ -110,7 +121,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
                     disabled={disabled}
                     onClick={() => handleSelect(p)}
                     className={`w-full text-left px-4 py-3 border-b border-white/5 last:border-b-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2 transition ${
-                      disabled ? 'opacity-50 cursor-not-allowed bg-white/[0.02]' : 'hover:bg-white/8'
+                      disabled ? 'opacity-65 cursor-not-allowed bg-white/[0.02]' : 'hover:bg-white/8'
                     }`}
                   >
                     <div className="min-w-0">
@@ -133,34 +144,68 @@ export const ProductSelectorCard: React.FC<Props> = ({
                         )}
                       </div>
                       <div className="text-xs text-zinc-400 mt-1 flex flex-wrap gap-x-3 gap-y-0.5">
-                        <span>
-                          Pack: {packageUnit} ({p.packSize || 1} {p.unit || p.baseStockUnit})
+                        <span>Pack: {packDesc}</span>
+                        <span
+                          className={
+                            status.sellable <= 0
+                              ? 'text-red-400 font-medium'
+                              : stockDisplay.hasInvalidUnit
+                                ? 'text-amber-300 font-medium'
+                                : 'text-emerald-400'
+                          }
+                        >
+                          Stock: {stockDisplay.displayText}
                         </span>
-                        <span className={noValidStock ? 'text-red-400 font-medium' : 'text-emerald-400'}>
-                          Stock: {pkgsAvail} {packageUnit} ({sellable} {p.baseStockUnit})
-                        </span>
-                        {expired > 0 && (
+                        {expiredDisplay && (
                           <span className="text-amber-400">
-                            Expired excluded: {expired} {p.baseStockUnit}
+                            Expired excluded: {expiredDisplay}
                           </span>
                         )}
                         <span>GST {p.gstRate ?? 0}% ({p.gstInclusive !== false ? 'Incl.' : 'Excl.'})</span>
                       </div>
-                      {blocked && (
-                        <p className="text-[11px] text-amber-400 mt-1 flex items-center gap-1">
-                          <AlertTriangle size={11} /> Owner pricing/tax review required before billing
-                        </p>
+                      {disabled && status.reasons.length > 0 && (
+                        <div
+                          data-testid={`product-disabled-reasons-${p.code}`}
+                          className="mt-1.5 flex items-center gap-1.5 flex-wrap"
+                        >
+                          {status.reasons.map((reason) => (
+                            <span
+                              key={reason}
+                              className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
+                                reason === 'Invalid Product Configuration'
+                                  ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
+                                  : reason === 'Expired Stock' || reason === 'Out of Stock'
+                                    ? 'bg-red-500/15 text-red-300 border-red-500/30'
+                                    : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+                              }`}
+                            >
+                              <AlertTriangle size={10} /> {reason}
+                            </span>
+                          ))}
+                        </div>
                       )}
                     </div>
                     <div className="text-right shrink-0">
-                      <span className="text-emerald-400 font-semibold text-sm">
-                        {packageRatePaise > 0 ? `${fmtPaise(packageRatePaise)}/${packageUnit}` : 'Unpriced'}
+                      <span
+                        className={`font-semibold text-sm ${
+                          packageRatePaise > 0 ? 'text-emerald-400' : 'text-amber-400'
+                        }`}
+                      >
+                        {packageRatePaise > 0
+                          ? `${fmtPaise(packageRatePaise)}/${packageUnit}`
+                          : billingMode === 'credit'
+                            ? 'Credit Rate Not Approved'
+                            : 'Cash Rate Not Approved'}
                       </span>
-                      {p.allowLooseSale && packageRatePaise > 0 && factor > 0 && (
-                        <span className="block text-[10px] text-sky-300">
-                          {fmtPaise(baseUnitRatePaise)}/{p.baseStockUnit} loose
-                        </span>
-                      )}
+                      {p.allowLooseSale &&
+                        packageRatePaise > 0 &&
+                        factor > 0 &&
+                        cleanBaseUnit &&
+                        isLooseMeasurementUnit(cleanBaseUnit) && (
+                          <span className="block text-[10px] text-sky-300">
+                            {fmtPaise(baseUnitRatePaise)}/{cleanBaseUnit} loose
+                          </span>
+                        )}
                       {!disabled && (
                         <span className="block text-[10px] text-zinc-500 mt-0.5">
                           <Plus size={10} className="inline" /> Add to bill
@@ -184,14 +229,21 @@ export const ProductSelectorCard: React.FC<Props> = ({
         <div className="space-y-2.5">
           {items.map((item, idx) => {
             const p = item.product;
-            const sellable = getSellableStock(p);
+            const stockDisplay = formatAvailableStockDisplay(p);
+            const packDesc = formatPackDescriptor(p);
             const packageUnit = getDefaultPackageUnit(p);
             const unitOptions = getCompatibleBillingUnits(p);
-            const { packageRatePaise } = getPackageAndUnitRatesPaise(p);
-            const est = previewLineEstimatePaise(item);
-            const err = validateLineItemInput(item);
+            const { packageRatePaise } = getPackageAndUnitRatesPaise(p, billingMode);
+            const est = previewLineEstimatePaise(item, billingMode);
+            const err = validateLineItemInput(item, billingMode);
             const qtyNum = Number(item.quantity) || 0;
             const baseEquivalent = computeBaseQtyFromUnit(p, qtyNum, item.unit);
+            const cleanBaseUnit = normalizeDisplayUnit(p.baseStockUnit);
+            const showLooseDeduction =
+              isValidStockUnit(p.baseStockUnit) &&
+              cleanBaseUnit !== null &&
+              isLooseMeasurementUnit(cleanBaseUnit) &&
+              (Boolean(p.allowLooseSale) || !isPackageUnitClient(item.unit, p.packageType));
             const hasUsage = Boolean(
               p.usageInstructions &&
                 (p.usageInstructions.dosage ||
@@ -222,7 +274,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
                       )}
                     </div>
                     <p className="text-[11px] text-zinc-400 mt-0.5">
-                      Pkg Rate: {fmtPaise(packageRatePaise)}/{packageUnit} ({p.packSize || 1} {p.unit || p.baseStockUnit}) · Avail: {sellable} {p.baseStockUnit} · GST {p.gstRate ?? 0}% · HSN {p.hsnCode || '—'}
+                      Pkg Rate: {fmtPaise(packageRatePaise)}/{packDesc} · Avail: {stockDisplay.displayText} · GST {p.gstRate ?? 0}% · HSN {p.hsnCode || '—'}
                     </p>
                   </div>
                   <button
@@ -270,7 +322,9 @@ export const ProductSelectorCard: React.FC<Props> = ({
                   <div className="text-xs text-zinc-400">
                     <span className="block text-[10px] uppercase text-zinc-500">Stock Deducted</span>
                     <span className="text-zinc-200 font-medium">
-                      {baseEquivalent} {p.baseStockUnit}
+                      {showLooseDeduction
+                        ? `${formatQtyNumber(baseEquivalent)} ${cleanBaseUnit}`
+                        : `${formatQtyNumber(qtyNum)} ${formatPackageLabel(packageUnit, qtyNum)}`}
                     </span>
                   </div>
 
