@@ -188,15 +188,14 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
 
     const itemsRows = receiptSummary.lines
       .map(
-        ({ item: it, productDiscPaise, displayTotalPaise, displayGstPaise }, i: number) => `
+        ({ item: it, productDiscPaise, displayTotalPaise }, i: number) => `
       <tr>
         <td>${i + 1}</td>
         <td><strong>${escapeHtml(it.productName || it.productId?.name)}</strong><br/><span class="muted">${escapeHtml(it.productCode || '')}${it.batchNumber ? ` · Batch: ${escapeHtml(it.batchNumber)}` : ''}</span></td>
         <td>${escapeHtml(it.hsnCode || it.productId?.hsnCode || '—')}</td>
         <td class="num">${escapeHtml(it.quantity)} ${escapeHtml(it.unit || 'unit')}</td>
-        <td class="num">${escapeHtml(fmtPaise(it.approvedRatePaise ?? it.unitPricePaise))}<br/><span class="muted">${escapeHtml(it.sellingTaxBasis === 'exclusive' || it.gstInclusive === false ? 'Excl. GST' : 'Incl. GST')}</span></td>
+        <td class="num">${escapeHtml(fmtPaise(it.approvedRatePaise ?? it.unitPricePaise))}<br/><span class="muted">${escapeHtml(it.gstPercent ?? 0)}% ${escapeHtml(it.sellingTaxBasis === 'exclusive' || it.gstInclusive === false ? 'Excl. GST' : 'Incl. GST')}</span></td>
         ${receiptSummary.hasAnyProductDiscount ? `<td class="num">${productDiscPaise > 0 ? `-${escapeHtml(fmtPaise(productDiscPaise))}` : '—'}</td>` : ''}
-        <td class="num">${escapeHtml(it.gstPercent ?? 0)}%<br/><span class="muted">${escapeHtml(fmtPaise(displayGstPaise))}</span></td>
         <td class="num"><strong>${escapeHtml(fmtPaise(displayTotalPaise))}</strong></td>
       </tr>`
       )
@@ -273,7 +272,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
   </div>
   <table>
     <thead>
-      <tr><th>#</th><th>Product / Batch</th><th>HSN</th><th class="num">Qty</th><th class="num">Approved Rate</th>${receiptSummary.hasAnyProductDiscount ? '<th class="num">Addl Disc</th>' : ''}<th class="num">GST</th><th class="num">Total</th></tr>
+      <tr><th>#</th><th>Product / Batch</th><th>HSN</th><th class="num">Qty</th><th class="num">Approved Rate</th>${receiptSummary.hasAnyProductDiscount ? '<th class="num">Addl Disc</th>' : ''}<th class="num">Total</th></tr>
     </thead>
     <tbody>${itemsRows}</tbody>
   </table>
