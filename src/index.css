@@ -31,3 +31,43 @@ select option {
   background-color: #27272a;
   color: #f4f4f5;
 }
+
+.staff-print-only {
+  display: none;
+}
+
+@media print {
+  .staff-no-print {
+    display: none !important;
+  }
+  .staff-print-only {
+    display: block !important;
+  }
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+  }
+  .staff-print-sheet {
+    position: static !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+  }
+  .staff-print-sheet table {
+    width: 100% !important;
+    border-collapse: collapse !important;
+  }
+  .staff-print-sheet th,
+  .staff-print-sheet td {
+    border: 1px solid #94a3b8 !important;
+    padding: 4px 6px !important;
+    font-size: 10px !important;
+    color: #000000 !important;
+  }
+  .staff-print-sheet th {
+    background: #e2e8f0 !important;
+  }
+}

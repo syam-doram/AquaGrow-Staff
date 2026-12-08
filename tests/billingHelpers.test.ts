@@ -262,3 +262,27 @@ test('Staff Cash and Credit billing enable valid products independently and show
   assert.deepEqual(expiredStatus.reasons, ['Expired Stock']);
   assert.equal(formatExpiredStockDisplay(expiredOnly), '3 Bottles');
 });
+
+test('Virkon 500g with legacy invalid baseStockUnit="2" shows 2 Bottles (not 1,000) and gives actionable config reason', () => {
+  const virkonBroken: StaffProduct = {
+    _id: 'virkon-legacy',
+    name: 'Virkon',
+    code: 'CPF-010',
+    company: 'CPF',
+    packageType: 'Bottle',
+    packSize: 500,
+    unit: 'g',
+    baseStockUnit: '2',
+    cashSellingRatePerPackagePaise: 110000,
+    creditSellingRatePerPackagePaise: 120000,
+    sellableStockQuantity: 1000,
+    allowLooseSale: false,
+  };
+  const disp = formatAvailableStockDisplay(virkonBroken);
+  assert.equal(disp.displayText, '2 Bottles');
+  assert.equal(disp.hasInvalidUnit, true);
+  const st = getProductBillingStatus(virkonBroken, 'cash');
+  assert.equal(st.enabled, false);
+  assert.ok(st.reasons.includes('Invalid Product Configuration'));
+  assert.match(st.configInvalidReason || '', /Base Stock Unit "2" is invalid/i);
+});

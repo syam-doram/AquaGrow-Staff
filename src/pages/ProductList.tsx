@@ -167,8 +167,11 @@ const ProductList: React.FC = () => {
                   {p.allowLooseSale ? 'Loose Sale OK' : 'Sealed Only'}
                 </span>
                 {(cashStatus.reasons.includes('Invalid Product Configuration') || creditStatus.reasons.includes('Invalid Product Configuration')) && (
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/25">
-                    Invalid Product Configuration
+                  <span
+                    className="text-[10px] px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-300 border border-rose-500/25"
+                    title={cashStatus.configInvalidReason || creditStatus.configInvalidReason || undefined}
+                  >
+                    Invalid Product Configuration{cashStatus.configInvalidReason ? ` — ${cashStatus.configInvalidReason}` : ''}
                   </span>
                 )}
               </div>

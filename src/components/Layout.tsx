@@ -69,7 +69,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100 flex">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex flex-col w-60 shrink-0 border-r border-white/8 bg-zinc-900">
+      <aside className="hidden lg:flex flex-col w-60 shrink-0 border-r border-white/8 bg-zinc-900 staff-no-print">
         {/* Logo */}
         <div className="flex items-center gap-3 px-5 py-5 border-b border-white/8">
           <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 flex items-center justify-center shadow-md">
@@ -119,7 +119,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
       </aside>
 
       {/* Mobile header */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 py-3 bg-zinc-900 border-b border-white/8">
+      <div className="lg:hidden fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 py-3 bg-zinc-900 border-b border-white/8 staff-no-print">
         <div className="flex items-center gap-2">
           <div className="w-7 h-7 rounded-lg bg-emerald-600 flex items-center justify-center">
             <Fish size={14} className="text-white" />
@@ -143,7 +143,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 
       {/* Mobile drawer */}
       {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-40 flex">
+        <div className="lg:hidden fixed inset-0 z-40 flex staff-no-print">
           <div className="fixed inset-0 bg-black/60" onClick={() => setMobileOpen(false)} />
           <div className="relative w-64 bg-zinc-900 h-full flex flex-col pt-14 shadow-2xl">
             <div className="flex-1 px-3 py-4 overflow-y-auto">
