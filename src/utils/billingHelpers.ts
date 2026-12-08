@@ -53,6 +53,8 @@ export interface StaffProduct {
     precautions?: string;
   };
   isActive?: boolean;
+  unitConfigReason?: string | null;
+  primaryErrorMessage?: string | null;
 }
 
 export type ProductDisableReason =
@@ -236,21 +238,25 @@ export function computeBaseUnitsPerPackageClient(product: StaffProduct): number 
   if (product.baseUnitsPerPackage && Number(product.baseUnitsPerPackage) > 0) {
     return Number(product.baseUnitsPerPackage);
   }
-  const base = (product.baseStockUnit || '').trim().toLowerCase();
-  if (!isValidStockUnit(base)) {
+  const rawBase = (product.baseStockUnit || '').trim().toLowerCase();
+  const packUnit = (product.unit || product.baseStockUnit || '').trim().toLowerCase();
+  // When legacy baseStockUnit is malformed (e.g. "2") but measurement unit ("g") is valid,
+  // still compute true package size instead of falling back to 1 (prevents 1,000 Bottles display),
+  // while keeping isValidStockUnit / isProductConfigurationInvalid strictly flagged!
+  const effectiveBase = isValidStockUnit(rawBase) ? rawBase : (isValidStockUnit(packUnit) ? packUnit : '');
+  if (!effectiveBase) {
     return 1;
   }
-  const packUnit = (product.unit || product.baseStockUnit || '').trim().toLowerCase();
   const size = Number(product.packSize ?? 1);
   const safeSize = Number.isFinite(size) && size > 0 ? size : 1;
 
-  if (CONTAINER_PKG_UNITS.has(base)) {
-    if (['pcs', 'pc', 'piece', 'pieces'].includes(base) && ['pcs', 'pc', 'piece', 'pieces'].includes(packUnit)) {
+  if (CONTAINER_PKG_UNITS.has(effectiveBase)) {
+    if (['pcs', 'pc', 'piece', 'pieces'].includes(effectiveBase) && ['pcs', 'pc', 'piece', 'pieces'].includes(packUnit)) {
       return safeSize;
     }
     return 1;
   }
-  const normBase = normalizeDisplayUnit(base)?.toLowerCase() ?? base;
+  const normBase = normalizeDisplayUnit(effectiveBase)?.toLowerCase() ?? effectiveBase;
   const normPack = normalizeDisplayUnit(packUnit)?.toLowerCase() ?? packUnit;
   if (normPack === normBase) return safeSize;
   if (normBase === 'kg' && normPack === 'g') return Math.round(safeSize * 0.001 * 1_000_000) / 1_000_000;
@@ -461,23 +467,29 @@ export function getPackageAndUnitRatesPaise(
   };
 }
 
-export function isProductConfigurationInvalid(product: StaffProduct): boolean {
-  if (product.isActive === false) return true;
-  if (product.configValid === false || product.invalidProductConfiguration === true) return true;
-  if (product.taxVerified === false || product.taxClassificationStatus === 'invalid') return true;
-  if (!isValidStockUnit(product.baseStockUnit)) return true;
-  if (product.unit != null && product.unit.trim() !== '' && !isValidStockUnit(product.unit)) return true;
+export function getProductConfigInvalidReason(product: StaffProduct): string | null {
+  if (product.isActive === false) return 'Product is archived/inactive in Admin Master.';
+  if (product.unitConfigReason && String(product.unitConfigReason).trim()) {
+    return String(product.unitConfigReason).trim();
+  }
+  if (!isValidStockUnit(product.baseStockUnit)) {
+    const suggested = normalizeDisplayUnit(product.unit) || normalizeDisplayUnit(product.packageType) || 'kg / g / L / ml';
+    return `Base Stock Unit "${String(product.baseStockUnit || '').trim() || 'empty'}" is invalid — expected "${suggested}" (Admin fix needed).`;
+  }
+  if (product.unit != null && product.unit.trim() !== '' && !isValidStockUnit(product.unit)) {
+    return `Measurement unit "${product.unit}" is invalid (expected kg, g, L, ml, or pcs).`;
+  }
   if (product.packageType != null && product.packageType.trim() !== '' && !isValidStockUnit(product.packageType)) {
-    return true;
+    return `Package type "${product.packageType}" is invalid (expected Bag, Bottle, Packet, Box, Can, Piece).`;
   }
   if (product.packSize != null && (!Number.isFinite(Number(product.packSize)) || Number(product.packSize) <= 0)) {
-    return true;
+    return `Pack size "${product.packSize}" must be greater than zero.`;
   }
   if (
     product.baseUnitsPerPackage != null &&
     (!Number.isFinite(Number(product.baseUnitsPerPackage)) || Number(product.baseUnitsPerPackage) <= 0)
   ) {
-    return true;
+    return 'Base units per package is invalid.';
   }
   const baseFam = getUnitFamily(product.baseStockUnit);
   const packFam = product.unit ? getUnitFamily(product.unit) : null;
@@ -486,9 +498,19 @@ export function isProductConfigurationInvalid(product: StaffProduct): boolean {
     packFam &&
     ((baseFam === 'weight' && packFam === 'volume') || (baseFam === 'volume' && packFam === 'weight'))
   ) {
-    return true;
+    return `Unit mismatch: pack unit "${product.unit}" (${packFam}) conflicts with base unit "${product.baseStockUnit}" (${baseFam}).`;
   }
-  return false;
+  if (product.taxVerified === false || product.taxClassificationStatus === 'invalid') {
+    return 'Tax classification (GST % / HSN) requires Admin verification.';
+  }
+  if (product.configValid === false || product.invalidProductConfiguration === true) {
+    return product.primaryErrorMessage || 'Product configuration requires Admin review.';
+  }
+  return null;
+}
+
+export function isProductConfigurationInvalid(product: StaffProduct): boolean {
+  return getProductConfigInvalidReason(product) !== null;
 }
 
 export function getProductBillingStatus(
@@ -498,6 +520,7 @@ export function getProductBillingStatus(
   enabled: boolean;
   reasons: ProductDisableReason[];
   primaryReason: ProductDisableReason | null;
+  configInvalidReason: string | null;
   packageRatePaise: number;
   baseUnitRatePaise: number;
   packageUnit: string;
@@ -509,8 +532,9 @@ export function getProductBillingStatus(
   const expired = Math.max(0, Number(product.expiredStockQuantity || 0));
   const rates = getPackageAndUnitRatesPaise(product, billingMode);
   const reasons: ProductDisableReason[] = [];
+  const configInvalidReason = getProductConfigInvalidReason(product);
 
-  if (isProductConfigurationInvalid(product)) {
+  if (configInvalidReason) {
     reasons.push('Invalid Product Configuration');
   }
 
@@ -542,6 +566,7 @@ export function getProductBillingStatus(
     enabled: reasons.length === 0,
     reasons,
     primaryReason: reasons[0] ?? null,
+    configInvalidReason,
     ...rates,
     sellable,
     expired,
@@ -571,7 +596,7 @@ export function validateLineItemInput(
 ): string | null {
   const status = getProductBillingStatus(item.product, billingMode);
   if (status.reasons.includes('Invalid Product Configuration')) {
-    return `"${item.product.name}" has an Invalid Product Configuration and cannot be billed until fixed by Admin.`;
+    return `"${item.product.name}" has an Invalid Product Configuration (${status.configInvalidReason || 'Admin fix required'}) and cannot be billed until fixed by Admin.`;
   }
   const qty = Number(item.quantity);
   if (!Number.isFinite(qty) || qty <= 0) {

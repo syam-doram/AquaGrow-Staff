@@ -8,8 +8,10 @@ import {
   Info,
   PackageCheck,
   Plus,
+  Printer,
   RefreshCw,
   Trash2,
+  X,
 } from 'lucide-react';
 import api from '../services/api';
 import { useStaffI18n } from '../i18n/staffLabels';
@@ -104,6 +106,7 @@ const StockInward: React.FC = () => {
   const [error, setError] = useState('');
   const [submittedResult, setSubmittedResult] = useState<any>(null);
   const [inspectedInvoice, setInspectedInvoice] = useState<any>(null);
+  const [checklistOpen, setChecklistOpen] = useState(false);
 
   const loadBootstrapAndQueue = useCallback(async () => {
     setLoadingBootstrap(true);
@@ -511,6 +514,7 @@ const StockInward: React.FC = () => {
 
   return (
     <div className="space-y-6 max-w-6xl">
+      <div className={`space-y-6 ${checklistOpen ? 'staff-no-print' : ''}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-white flex items-center gap-2">
@@ -633,10 +637,20 @@ const StockInward: React.FC = () => {
                   <span className="font-bold text-emerald-300 font-mono">
                     PO {selectedPo.poNumber} ({selectedPo.status})
                   </span>
-                  <span className="text-zinc-400">
-                    Ordered: {formatDateDMY(selectedPo.orderDate || selectedPo.createdAt)}
-                    {selectedPo.companyName ? ` · Brand/Entity: ${selectedPo.companyName}` : ''}
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-zinc-400">
+                      Ordered: {formatDateDMY(selectedPo.orderDate || selectedPo.createdAt)}
+                      {selectedPo.companyName ? ` · Brand/Entity: ${selectedPo.companyName}` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="print-po-receiving-checklist-btn"
+                      onClick={() => setChecklistOpen(true)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition-colors cursor-pointer"
+                    >
+                      <Printer size={12} /> {t('printReceivingChecklist')}
+                    </button>
+                  </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[11px]">
                   {(selectedPo.items || []).map((it: any) => (
@@ -1283,6 +1297,126 @@ const StockInward: React.FC = () => {
             </div>
           </div>
         )}
+      </div>
+
+      {/* Printable PO Receiving Checklist Modal */}
+      {checklistOpen && selectedPo && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 staff-print-sheet"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Printable PO Receiving Checklist"
+        >
+          <div className="bg-white text-slate-900 rounded-xl max-w-6xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4 shadow-2xl staff-print-sheet">
+            <div className="flex items-start justify-between border-b-2 border-slate-800 pb-3">
+              <div>
+                <h2 className="text-lg font-extrabold text-slate-950">KAKATIYA AQUA NEEDS</h2>
+                <p className="text-xs text-slate-600">Warehouse &amp; Shop Physical Receiving Verification Sheet</p>
+              </div>
+              <div className="text-right">
+                <p className="text-sm font-bold text-slate-950 uppercase">PO RECEIVING CHECKLIST</p>
+                <p className="text-xs font-mono font-bold text-slate-800">{selectedPo.poNumber}</p>
+                <p className="text-[11px] text-slate-600">
+                  PO Date: {formatDateDMY(selectedPo.orderDate || selectedPo.createdAt)} · Printed: {formatDateDMY(getIstDateKey())}
+                </p>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-slate-50 border border-slate-300 rounded-lg p-3">
+              <div>
+                <span className="text-slate-500 block">Supplier</span>
+                <strong>{suppliers.find((s) => s._id === selectedSupplierId)?.name || selectedPo.supplierName || '—'}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Company / Brand</span>
+                <strong>{selectedPo.companyName || '—'}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block">PO Status</span>
+                <strong>{selectedPo.status}</strong>
+              </div>
+              <div>
+                <span className="text-slate-500 block">Supplier Inv # / Received Date</span>
+                <strong className="font-mono">{invoiceNumber || '________________'}</strong>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border-collapse border border-slate-400">
+                <thead>
+                  <tr className="bg-slate-200 text-slate-900">
+                    <th className="border border-slate-400 px-2 py-1.5">S.No</th>
+                    <th className="border border-slate-400 px-2 py-1.5">Product &amp; Pack</th>
+                    <th className="border border-slate-400 px-2 py-1.5 text-right">Ordered</th>
+                    <th className="border border-slate-400 px-2 py-1.5 text-right">Pending</th>
+                    <th className="border border-slate-400 px-2 py-1.5">Received Qty</th>
+                    <th className="border border-slate-400 px-2 py-1.5">Manufacturer Batch #</th>
+                    <th className="border border-slate-400 px-2 py-1.5">Expiry Date</th>
+                    <th className="border border-slate-400 px-2 py-1.5">Printed MRP</th>
+                    <th className="border border-slate-400 px-2 py-1.5">Wholesale Rate</th>
+                    <th className="border border-slate-400 px-2 py-1.5">Damaged Qty</th>
+                    <th className="border border-slate-400 px-2 py-1.5">Remarks</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(selectedPo.items || []).map((it: any, idx: number) => (
+                    <tr key={it._id || idx}>
+                      <td className="border border-slate-400 px-2 py-2">{idx + 1}</td>
+                      <td className="border border-slate-400 px-2 py-2">
+                        <strong>{it.productName}</strong>
+                        <div className="text-[10px] text-slate-600">
+                          {it.packageType} · {it.packSize} {formatUnitForDisplay(it.measurementUnit)}
+                        </div>
+                      </td>
+                      <td className="border border-slate-400 px-2 py-2 text-right font-mono">{it.orderedPackages}</td>
+                      <td className="border border-slate-400 px-2 py-2 text-right font-mono font-bold">{it.pendingPackages}</td>
+                      <td className="border border-slate-400 px-2 py-2 min-w-[75px]">&nbsp;</td>
+                      <td className="border border-slate-400 px-2 py-2 min-w-[95px]">&nbsp;</td>
+                      <td className="border border-slate-400 px-2 py-2 min-w-[80px]">&nbsp;</td>
+                      <td className="border border-slate-400 px-2 py-2 min-w-[70px]">&nbsp;</td>
+                      <td className="border border-slate-400 px-2 py-2 min-w-[75px]">&nbsp;</td>
+                      <td className="border border-slate-400 px-2 py-2 min-w-[65px]">&nbsp;</td>
+                      <td className="border border-slate-400 px-2 py-2 min-w-[100px]">&nbsp;</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="grid grid-cols-3 gap-6 pt-6 text-xs text-slate-800 border-t border-slate-300">
+              <div>
+                <p className="font-bold">Received &amp; Verified By (Staff)</p>
+                <p className="mt-6 border-t border-slate-500 pt-1 text-[10px]">Name &amp; Signature</p>
+              </div>
+              <div>
+                <p className="font-bold">Vehicle / Transporter Ref</p>
+                <p className="mt-6 border-t border-slate-500 pt-1 text-[10px]">LR / Vehicle No.</p>
+              </div>
+              <div>
+                <p className="font-bold">Admin / Accounts Verification</p>
+                <p className="mt-6 border-t border-slate-500 pt-1 text-[10px]">Authorized Signature</p>
+              </div>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 staff-no-print">
+              <button
+                type="button"
+                onClick={() => setChecklistOpen(false)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
+              >
+                <X size={13} /> Close
+              </button>
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer"
+              >
+                <Printer size={13} /> Print / Save Checklist PDF
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       </div>
     </div>
   );

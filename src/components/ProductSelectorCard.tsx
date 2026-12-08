@@ -171,6 +171,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
                           {status.reasons.map((reason) => (
                             <span
                               key={reason}
+                              title={reason === 'Invalid Product Configuration' && status.configInvalidReason ? status.configInvalidReason : undefined}
                               className={`inline-flex items-center gap-1 text-[10px] font-semibold px-2 py-0.5 rounded-full border ${
                                 reason === 'Invalid Product Configuration'
                                   ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
@@ -179,7 +180,10 @@ export const ProductSelectorCard: React.FC<Props> = ({
                                     : 'bg-amber-500/15 text-amber-300 border-amber-500/30'
                               }`}
                             >
-                              <AlertTriangle size={10} /> {reason}
+                              <AlertTriangle size={10} />{' '}
+                              {reason === 'Invalid Product Configuration' && status.configInvalidReason
+                                ? `Invalid Config: ${status.configInvalidReason}`
+                                : reason}
                             </span>
                           ))}
                         </div>

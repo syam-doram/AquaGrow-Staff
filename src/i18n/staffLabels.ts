@@ -79,6 +79,7 @@ const LABELS = {
     submitForReviewBtn: 'Submit Invoice for Admin Review',
     submittedQueueTitle: 'Submitted Invoices & PO Reconciliation Status',
     noStockUntilGrnNotice: 'Zero inventory increase on submission — sellable stock updates only after authorized Admin GRN posting.',
+    printReceivingChecklist: 'Print PO Receiving Checklist',
   },
   te: {
     brandName: 'కాకతీయ ఆక్వా నీడ్స్',
@@ -156,6 +157,7 @@ const LABELS = {
     submitForReviewBtn: 'అడ్మిన్ సమీక్షకు పంపండి',
     submittedQueueTitle: 'సమర్పించిన ఇన్‌వాయిస్‌లు & PO సరిపోలిక',
     noStockUntilGrnNotice: 'సమర్పణపై వెంటనే స్టాక్ పెరగదు — అడ్మిన్ GRN పోస్ట్ చేసిన తర్వాతే స్టాక్ కలుపుతారు.',
+    printReceivingChecklist: 'PO రిసీవింగ్ చెక్‌లిస్ట్ ప్రింట్',
   },
 } as const;
 
