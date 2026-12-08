@@ -182,14 +182,18 @@ const ProductList: React.FC = () => {
                   <span className="text-xs text-zinc-300">{packDesc}</span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-zinc-500">Cash Rate / {packageUnit} (GST Incl.)</span>
+                  <span className="text-xs text-zinc-500">
+                    Cash Rate / {packageUnit} ({p.sellingTaxBasis === 'exclusive' || (p.cashSellingRatePaise == null && p.gstInclusive === false) ? 'GST Excl.' : 'GST Incl.'})
+                  </span>
                   {cashPkgPaise > 0
                     ? <span className="text-sm font-bold text-emerald-400">{fmtPaise(cashPkgPaise)} / {packageUnit}</span>
                     : <span className="text-xs text-amber-400 font-medium">Cash Rate Not Approved</span>
                   }
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-xs text-zinc-500">Credit Rate / {packageUnit} (GST Incl.)</span>
+                  <span className="text-xs text-zinc-500">
+                    Credit Rate / {packageUnit} ({p.sellingTaxBasis === 'exclusive' || (p.creditSellingRatePaise == null && p.gstInclusive === false) ? 'GST Excl.' : 'GST Incl.'})
+                  </span>
                   {creditPkgPaise > 0
                     ? <span className="text-sm font-bold text-amber-300">{fmtPaise(creditPkgPaise)} / {packageUnit}</span>
                     : <span className="text-xs text-amber-400 font-medium">Credit Rate Not Approved</span>

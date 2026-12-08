@@ -16,8 +16,10 @@ import {
 import api from '../services/api';
 import { useStaffI18n } from '../i18n/staffLabels';
 import {
+  AdditionalDiscountMode,
   BillingLineItem,
   StaffProduct,
+  computeStaffCartSummary,
   extractApiError,
   fmtIstDate,
   fmtIstDateTime,
@@ -25,12 +27,12 @@ import {
   fmtRs,
   generateIdempotencyKey,
   getDefaultPackageUnit,
-  previewLineEstimatePaise,
   todayIstKey,
   validateLineItemInput,
 } from '../utils/billingHelpers';
 import { ProductSelectorCard } from '../components/ProductSelectorCard';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
+import { DiscountGovernancePanel, type DiscountGateState } from '../components/DiscountGovernancePanel';
 
 type CashCustomerMode = 'new' | 'existing' | 'walk_in';
 type CashPayMethod = 'Cash' | 'UPI' | 'Bank';
@@ -74,8 +76,13 @@ export default function CashBillingPage() {
   const [walkInAddress, setWalkInAddress] = useState('');
   const [walkInWhatsappOptIn, setWalkInWhatsappOptIn] = useState(false);
 
-  // Cart + payment
+  // Cart + payment + additional discounts
   const [items, setItems] = useState<BillingLineItem[]>([]);
+  const [overallDiscountMode, setOverallDiscountMode] = useState<AdditionalDiscountMode>('none');
+  const [overallDiscountValue, setOverallDiscountValue] = useState('');
+  const [discountReason, setDiscountReason] = useState('');
+  const [discountResetSignal, setDiscountResetSignal] = useState(0);
+  const [discountGate, setDiscountGate] = useState<DiscountGateState>({ blocked: false, blockMessage: null });
   const [payMethod, setPayMethod] = useState<CashPayMethod>('Cash');
   const [payReference, setPayReference] = useState('');
   const [notes, setNotes] = useState('');
@@ -236,23 +243,30 @@ export default function CashBillingPage() {
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, unit } : it)));
   };
 
+  const updateDiscount = (idx: number, discountMode: AdditionalDiscountMode, discountValue: string) => {
+    setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, discountMode, discountValue } : it)));
+  };
+
   const removeItem = (idx: number) => {
     setItems((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const estimateTotals = useMemo(() => {
-    return items.reduce(
-      (acc, item) => {
-        const est = previewLineEstimatePaise(item, 'cash');
-        return {
-          taxablePaise: acc.taxablePaise + est.taxablePaise,
-          gstPaise: acc.gstPaise + est.gstPaise,
-          totalPaise: acc.totalPaise + est.totalPaise,
-        };
-      },
-      { taxablePaise: 0, gstPaise: 0, totalPaise: 0 }
-    );
-  }, [items]);
+  const cartSummary = useMemo(
+    () =>
+      computeStaffCartSummary({
+        billingMode: 'cash',
+        items,
+        overallDiscountMode,
+        overallDiscountValue,
+      }),
+    [items, overallDiscountMode, overallDiscountValue]
+  );
+
+  const estimateTotals = {
+    taxablePaise: cartSummary.taxablePaise,
+    gstPaise: cartSummary.gstPaise,
+    totalPaise: cartSummary.totalPaise,
+  };
 
   const validationError = useMemo(() => {
     for (const item of items) {
@@ -285,6 +299,11 @@ export default function CashBillingPage() {
       return;
     }
 
+    if (discountGate.blocked) {
+      setError(discountGate.blockMessage || 'Additional discount requires valid reason or Admin approval.');
+      return;
+    }
+
     if (customerMode === 'walk_in' && walkInWhatsapp.trim() && !/^[6-9]\d{9}$/.test(walkInWhatsapp.trim())) {
       setError('Walk-in WhatsApp mobile must be a valid 10-digit Indian mobile number.');
       return;
@@ -292,13 +311,27 @@ export default function CashBillingPage() {
 
     setSubmitting(true);
     try {
+      const ovNum = Number(overallDiscountValue || 0);
       const payload: any = {
         billingMode: 'cash',
-        items: items.map((i) => ({
-          productId: i.product._id,
-          quantity: Number(i.quantity),
-          unit: i.unit,
-        })),
+        items: items.map((i) => {
+          const dNum = Number(i.discountValue || 0);
+          return {
+            productId: i.product._id,
+            quantity: Number(i.quantity),
+            unit: i.unit,
+            ...(i.discountMode === 'amount' && dNum > 0
+              ? { discountMode: 'amount', discountAmount: dNum }
+              : i.discountMode === 'percent' && dNum > 0
+                ? { discountMode: 'percent', discountPercent: dNum }
+                : {}),
+          };
+        }),
+        ...(overallDiscountMode !== 'none' && ovNum > 0
+          ? { overallDiscount: { mode: overallDiscountMode, value: ovNum } }
+          : {}),
+        ...(discountReason.trim() ? { discountReason: discountReason.trim() } : {}),
+        ...(discountGate.discountApprovalId ? { discountApprovalId: discountGate.discountApprovalId } : {}),
         payment: {
           method: payMethod,
           details: payReference.trim() ? { reference: payReference.trim() } : {},
@@ -332,6 +365,10 @@ export default function CashBillingPage() {
 
       // Reset cart & rotate idempotencyKey ONLY after confirmed invoice creation
       setItems([]);
+      setOverallDiscountMode('none');
+      setOverallDiscountValue('');
+      setDiscountReason('');
+      setDiscountResetSignal((c) => c + 1);
       setPayReference('');
       setNotes('');
       setIdempotencyKey(generateIdempotencyKey('cash'));
@@ -631,7 +668,28 @@ export default function CashBillingPage() {
           onAddProduct={addProduct}
           onUpdateQty={updateQty}
           onUpdateUnit={updateUnit}
+          onUpdateDiscount={updateDiscount}
+          summaryLines={cartSummary.lines}
           onRemoveItem={removeItem}
+        />
+
+        {/* Additional Discounts, Governance Check & Bottom Totals */}
+        <DiscountGovernancePanel
+          billingMode="cash"
+          customerType={customerMode === 'walk_in' ? 'walk_in' : 'shop_farmer'}
+          farmerId={selectedCustomer?._id}
+          items={items}
+          cartSummary={cartSummary}
+          overallDiscountMode={overallDiscountMode}
+          overallDiscountValue={overallDiscountValue}
+          discountReason={discountReason}
+          onChangeOverallMode={setOverallDiscountMode}
+          onChangeOverallValue={setOverallDiscountValue}
+          onChangeDiscountReason={setDiscountReason}
+          onGateChange={setDiscountGate}
+          upfrontPaidPaise={estimateTotals.totalPaise}
+          paymentModeLabel={payMethod}
+          resetSignal={discountResetSignal}
         />
 
         {/* Payment Method + Totals */}
@@ -710,7 +768,7 @@ export default function CashBillingPage() {
 
             <button
               type="submit"
-              disabled={submitting || items.length === 0 || Boolean(validationError)}
+              disabled={submitting || items.length === 0 || Boolean(validationError) || discountGate.blocked}
               data-testid="submit-cash-bill-btn"
               className="px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-zinc-950 font-bold text-sm flex items-center gap-2 transition"
             >

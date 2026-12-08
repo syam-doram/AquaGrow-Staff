@@ -37,6 +37,7 @@ interface SaleRow {
     name?: string;
     phoneNumber?: string;
   };
+  discountTotalPaise?: number;
   cultureId?: string;
   cultureSummary?: {
     _id: string;
@@ -414,7 +415,14 @@ export default function SalesList() {
                           {inv.paymentMode || 'Cash'}
                         </span>
                       </td>
-                      <td className="px-4 py-3 text-right font-semibold text-white">{fmtRs(inv.totalAmount)}</td>
+                      <td className="px-4 py-3 text-right font-semibold text-white">
+                        <div>{fmtRs(inv.totalAmount)}</div>
+                        {(inv.discountTotalPaise || 0) > 0 && (
+                          <div className="text-[10px] text-amber-300">
+                            Disc: -{fmtPaise(inv.discountTotalPaise)}
+                          </div>
+                        )}
+                      </td>
                       <td className="px-4 py-3 text-right font-semibold">
                         <span className={bal > 0 ? 'text-amber-400' : 'text-emerald-400'}>{fmtRs(bal)}</span>
                       </td>

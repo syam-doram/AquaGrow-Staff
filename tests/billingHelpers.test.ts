@@ -3,11 +3,13 @@ import test from 'node:test';
 import {
   type StaffProduct,
   computeBaseQtyFromUnit,
+  computeStaffCartSummary,
   formatAvailableStockDisplay,
   formatExpiredStockDisplay,
   formatPackDescriptor,
   getCompatibleBillingUnits,
   getDefaultPackageUnit,
+  getLineSellingTaxBasis,
   getPackageAndUnitRatesPaise,
   getProductBillingStatus,
   isValidStockUnit,
@@ -285,4 +287,90 @@ test('Virkon 500g with legacy invalid baseStockUnit="2" shows 2 Bottles (not 1,0
   assert.equal(st.enabled, false);
   assert.ok(st.reasons.includes('Invalid Product Configuration'));
   assert.match(st.configInvalidReason || '', /Base Stock Unit "2" is invalid/i);
+});
+
+test('Exclusive vs Inclusive GST billingHelpers never conflate sellingTaxBasis or add duplicate GST', () => {
+  const exclProd: StaffProduct = {
+    _id: 'p-excl',
+    name: 'Excl Chemical 1kg',
+    code: 'EXC-1',
+    company: 'CP',
+    packageType: 'Packet',
+    packSize: 1,
+    unit: 'kg',
+    baseStockUnit: 'kg',
+    pricingBasis: 'per_package',
+    mrp: 1500,
+    mrpPerPackagePaise: 150000,
+    cashSellingRate: 1000,
+    cashSellingRatePaise: 100000,
+    cashSellingRatePerPackagePaise: 100000,
+    creditSellingRate: 1100,
+    creditSellingRatePaise: 110000,
+    creditSellingRatePerPackagePaise: 110000,
+    gstRate: 18,
+    gstInclusive: false,
+    sellingTaxBasis: 'exclusive',
+    allowLooseSale: false,
+    billingEligible: true,
+    sellableStockQuantity: 10,
+  };
+  assert.equal(getLineSellingTaxBasis(exclProd, 'cash'), 'exclusive');
+  const exclLine = previewLineEstimatePaise({ product: exclProd, quantity: '1', unit: 'Packet' }, 'cash');
+  assert.equal(exclLine.taxablePaise, 100000);
+  assert.equal(exclLine.gstPaise, 18000);
+  assert.equal(exclLine.totalPaise, 118000);
+
+  const inclProd: StaffProduct = {
+    _id: 'p-incl',
+    name: 'Incl Feed 10kg',
+    code: 'INC-1',
+    company: 'CP',
+    packageType: 'Bag',
+    packSize: 10,
+    unit: 'kg',
+    baseStockUnit: 'kg',
+    pricingBasis: 'per_package',
+    mrp: 2000,
+    mrpPerPackagePaise: 200000,
+    cashSellingRate: 1400,
+    cashSellingRatePaise: 140000,
+    cashSellingRatePerPackagePaise: 140000,
+    creditSellingRate: 1600,
+    creditSellingRatePaise: 160000,
+    creditSellingRatePerPackagePaise: 160000,
+    gstRate: 18,
+    gstInclusive: true,
+    sellingTaxBasis: 'inclusive',
+    allowLooseSale: false,
+    billingEligible: true,
+    sellableStockQuantity: 10,
+  };
+  const inclLine = previewLineEstimatePaise({ product: inclProd, quantity: '1', unit: 'Bag' }, 'cash');
+  // ₹1,400 GST-inclusive NEVER adds 18% GST again
+  assert.equal(inclLine.totalPaise, 140000);
+  assert.equal(inclLine.taxablePaise, 118644);
+  assert.equal(inclLine.gstPaise, 21356);
+
+  // Multi-slab + product % + overall ₹ pro-rata discount reconciliation
+  const summary = computeStaffCartSummary({
+    billingMode: 'cash',
+    items: [
+      { product: inclProd, quantity: '1', unit: 'Bag', discountMode: 'percent', discountValue: '10' }, // 1400 -> 1260
+      { product: exclProd, quantity: '1', unit: 'Packet', discountMode: 'amount', discountValue: '180' }, // 1180 -> 1000
+    ],
+    overallDiscountMode: 'amount',
+    overallDiscountValue: '113', // 2260 total -> 2147
+  });
+  assert.equal(summary.originalSubtotalPaise, 258000);
+  assert.equal(summary.productDiscountTotalPaise, 32000);
+  assert.equal(summary.overallDiscountPaise, 11300);
+  assert.equal(summary.discountTotalPaise, 43300);
+  assert.equal(summary.totalPaise, 214700);
+  assert.equal(summary.taxablePaise + summary.gstPaise, summary.totalPaise);
+
+  // Validation blocks negative, >100%, and fixed discount exceeding line amount
+  assert.ok(validateLineItemInput({ product: inclProd, quantity: '1', unit: 'Bag', discountMode: 'percent', discountValue: '-5' }));
+  assert.ok(validateLineItemInput({ product: inclProd, quantity: '1', unit: 'Bag', discountMode: 'percent', discountValue: '105' }));
+  assert.ok(validateLineItemInput({ product: inclProd, quantity: '1', unit: 'Bag', discountMode: 'amount', discountValue: '1500' }));
 });

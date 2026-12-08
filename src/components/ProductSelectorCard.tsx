@@ -8,7 +8,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import {
+  AdditionalDiscountMode,
   BillingLineItem,
+  StaffCartSummaryResult,
   StaffProduct,
   computeBaseQtyFromUnit,
   fmtPaise,
@@ -20,6 +22,7 @@ import {
   formatQtyNumber,
   getCompatibleBillingUnits,
   getDefaultPackageUnit,
+  getLineSellingTaxBasis,
   getPackageAndUnitRatesPaise,
   getProductBillingStatus,
   isLooseMeasurementUnit,
@@ -38,6 +41,8 @@ interface Props {
   onAddProduct: (product: StaffProduct) => void;
   onUpdateQty: (idx: number, qty: string) => void;
   onUpdateUnit: (idx: number, unit: string) => void;
+  onUpdateDiscount?: (idx: number, mode: AdditionalDiscountMode, value: string) => void;
+  summaryLines?: StaffCartSummaryResult['lines'];
   onRemoveItem: (idx: number) => void;
 }
 
@@ -48,6 +53,8 @@ export const ProductSelectorCard: React.FC<Props> = ({
   onAddProduct,
   onUpdateQty,
   onUpdateUnit,
+  onUpdateDiscount,
+  summaryLines,
   onRemoveItem,
 }) => {
   const { t } = useStaffI18n();
@@ -80,7 +87,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
           {t('productsSection')}
         </label>
         <span className="text-[11px] text-zinc-500">
-          {billingMode === 'credit' ? 'Approved Credit Selling Rate (GST Incl.)' : 'Approved Cash Selling Rate (GST Incl.)'} · Server-verified FEFO
+          {billingMode === 'credit' ? 'Approved Credit Selling Rate' : 'Approved Cash Selling Rate'} · Server-verified FEFO
         </span>
       </div>
 
@@ -161,7 +168,10 @@ export const ProductSelectorCard: React.FC<Props> = ({
                             Expired excluded: {expiredDisplay}
                           </span>
                         )}
-                        <span>GST {p.gstRate ?? 0}% ({p.gstInclusive !== false ? 'Incl.' : 'Excl.'})</span>
+                        <span>
+                          GST {p.gstRate ?? 0}% ({getLineSellingTaxBasis(p, billingMode) === 'exclusive' ? 'Excl.' : 'Incl.'})
+                        </span>
+                        {p.mrp != null && <span>MRP: {fmtRs(p.mrp)}</span>}
                       </div>
                       {disabled && status.reasons.length > 0 && (
                         <div
@@ -224,130 +234,182 @@ export const ProductSelectorCard: React.FC<Props> = ({
         )}
       </div>
 
-      {/* Selected Line Items */}
+      {/* Selected Line Items Responsive Table */}
       {items.length === 0 ? (
         <div className="rounded-xl border border-dashed border-white/10 py-6 text-center text-xs text-zinc-500">
           Search and add products above. Default billing unit is sealed package (Qty = 1).
         </div>
       ) : (
-        <div className="space-y-2.5">
-          {items.map((item, idx) => {
-            const p = item.product;
-            const stockDisplay = formatAvailableStockDisplay(p);
-            const packDesc = formatPackDescriptor(p);
-            const packageUnit = getDefaultPackageUnit(p);
-            const unitOptions = getCompatibleBillingUnits(p);
-            const { packageRatePaise } = getPackageAndUnitRatesPaise(p, billingMode);
-            const est = previewLineEstimatePaise(item, billingMode);
-            const err = validateLineItemInput(item, billingMode);
-            const qtyNum = Number(item.quantity) || 0;
-            const baseEquivalent = computeBaseQtyFromUnit(p, qtyNum, item.unit);
-            const cleanBaseUnit = normalizeDisplayUnit(p.baseStockUnit);
-            const showLooseDeduction =
-              isValidStockUnit(p.baseStockUnit) &&
-              cleanBaseUnit !== null &&
-              isLooseMeasurementUnit(cleanBaseUnit) &&
-              (Boolean(p.allowLooseSale) || !isPackageUnitClient(item.unit, p.packageType));
-            const hasUsage = Boolean(
-              p.usageInstructions &&
-                (p.usageInstructions.dosage ||
-                  p.usageInstructions.timing ||
-                  p.usageInstructions.applicationMethod ||
-                  p.usageInstructions.precautions)
-            );
+        <div className="border border-white/10 rounded-xl overflow-x-auto">
+          <table className="w-full text-xs text-left min-w-[780px]">
+            <thead className="bg-white/5 text-zinc-400 uppercase text-[10px]">
+              <tr>
+                <th className="px-2.5 py-2">Product / Pack</th>
+                <th className="px-2 py-2">Stock</th>
+                <th className="px-2 py-2 text-right">MRP</th>
+                <th className="px-2 py-2 text-right">Approved Rate</th>
+                <th className="px-2 py-2">Qty &amp; Unit</th>
+                <th className="px-2 py-2">Addl Disc</th>
+                <th className="px-2 py-2 text-right">Final Rate</th>
+                <th className="px-2 py-2 text-right">GST %</th>
+                <th className="px-2 py-2 text-right">Line Total</th>
+                <th className="px-2 py-2 text-center">Del</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/6">
+              {items.map((item, idx) => {
+                const p = item.product;
+                const stockDisplay = formatAvailableStockDisplay(p);
+                const packDesc = formatPackDescriptor(p);
+                const packageUnit = getDefaultPackageUnit(p);
+                const unitOptions = getCompatibleBillingUnits(p);
+                const { packageRatePaise } = getPackageAndUnitRatesPaise(p, billingMode);
+                const est = previewLineEstimatePaise(item, billingMode);
+                const sumLine = summaryLines?.[idx];
+                const finalRatePaise = sumLine?.finalUnitRatePaise ?? est.unitRatePaise;
+                const finalLineTotalPaise = sumLine?.totalPaise ?? est.totalPaise;
+                const totalDiscLinePaise = sumLine?.totalDiscountPaise ?? est.productDiscountPaise;
+                const err = validateLineItemInput(item, billingMode);
+                const qtyNum = Number(item.quantity) || 0;
+                const baseEquivalent = computeBaseQtyFromUnit(p, qtyNum, item.unit);
+                const cleanBaseUnit = normalizeDisplayUnit(p.baseStockUnit);
+                const showLooseDeduction =
+                  isValidStockUnit(p.baseStockUnit) &&
+                  cleanBaseUnit !== null &&
+                  isLooseMeasurementUnit(cleanBaseUnit) &&
+                  (Boolean(p.allowLooseSale) || !isPackageUnitClient(item.unit, p.packageType));
+                const taxBasisLabel = getLineSellingTaxBasis(p, billingMode) === 'exclusive' ? 'Excl. GST' : 'Incl. GST';
+                const discMode = item.discountMode || 'none';
+                const discVal = item.discountValue || '';
 
-            return (
-              <div
-                key={p._id}
-                data-testid={`line-item-${p.code}`}
-                className={`p-3.5 rounded-xl border space-y-2.5 ${
-                  err ? 'bg-red-500/5 border-red-500/30' : 'bg-white/4 border-white/10'
-                }`}
-              >
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-semibold text-white">{p.name}</span>
-                      <span className="text-[11px] text-zinc-400">
-                        ({p.brand || p.company})
-                      </span>
-                      {hasUsage && (
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 flex items-center gap-1">
-                          <CheckCircle2 size={10} /> Usage Guide
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-[11px] text-zinc-400 mt-0.5">
-                      Pkg Rate: {fmtPaise(packageRatePaise)}/{packDesc} · Avail: {stockDisplay.displayText} · GST {p.gstRate ?? 0}% · HSN {p.hsnCode || '—'}
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => onRemoveItem(idx)}
-                    className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition"
-                    aria-label={`Remove ${p.name}`}
-                  >
-                    <Trash2 size={14} />
-                  </button>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 items-end">
-                  <div>
-                    <label className="block text-[10px] text-zinc-400 uppercase mb-1">
-                      Quantity {p.allowLooseSale ? '(Loose OK)' : '(Whole Pkgs)'}
-                    </label>
-                    <input
-                      type="number"
-                      min={p.allowLooseSale ? '0.01' : '1'}
-                      step={p.allowLooseSale ? 'any' : '1'}
-                      value={item.quantity}
-                      onChange={(e) => onUpdateQty(idx, e.target.value)}
-                      data-testid={`qty-input-${p.code}`}
-                      className="w-full bg-white/8 border border-white/15 rounded-lg px-2.5 py-1.5 text-sm text-white outline-none focus:border-emerald-500"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[10px] text-zinc-400 uppercase mb-1">Unit</label>
-                    <select
-                      value={item.unit}
-                      onChange={(e) => onUpdateUnit(idx, e.target.value)}
-                      data-testid={`unit-select-${p.code}`}
-                      className="w-full bg-zinc-900 border border-white/15 rounded-lg px-2.5 py-1.5 text-sm text-white outline-none focus:border-emerald-500"
+                return (
+                  <React.Fragment key={p._id}>
+                    <tr
+                      data-testid={`line-item-${p.code}`}
+                      className={err ? 'bg-red-500/8' : 'hover:bg-white/[0.02]'}
                     >
-                      {unitOptions.map((u) => (
-                        <option key={u} value={u}>
-                          {u}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="text-xs text-zinc-400">
-                    <span className="block text-[10px] uppercase text-zinc-500">Stock Deducted</span>
-                    <span className="text-zinc-200 font-medium">
-                      {showLooseDeduction
-                        ? `${formatQtyNumber(baseEquivalent)} ${cleanBaseUnit}`
-                        : `${formatQtyNumber(qtyNum)} ${formatPackageLabel(packageUnit, qtyNum)}`}
-                    </span>
-                  </div>
-
-                  <div className="text-right">
-                    <span className="block text-[10px] uppercase text-zinc-500">Line Est.</span>
-                    <span className="text-sm font-bold text-emerald-400">
-                      {fmtRs(est.totalPaise / 100)}
-                    </span>
-                  </div>
-                </div>
-
-                {err && (
-                  <p data-testid={`line-error-${p.code}`} className="text-xs text-red-400 flex items-center gap-1.5">
-                    <AlertTriangle size={12} className="shrink-0" /> {err}
-                  </p>
-                )}
-              </div>
-            );
-          })}
+                      <td className="px-2.5 py-2.5 align-top">
+                        <div className="font-semibold text-white">{p.name}</div>
+                        <div className="text-[10px] text-zinc-400">
+                          {p.code} · {packDesc}
+                          {p.hsnCode ? ` · HSN ${p.hsnCode}` : ''}
+                        </div>
+                        <div className="text-[10px] text-zinc-500">
+                          Deduct: {showLooseDeduction
+                            ? `${formatQtyNumber(baseEquivalent)} ${cleanBaseUnit}`
+                            : `${formatQtyNumber(qtyNum)} ${formatPackageLabel(packageUnit, qtyNum)}`}
+                        </div>
+                      </td>
+                      <td className="px-2 py-2.5 align-top text-zinc-300 whitespace-nowrap">
+                        {stockDisplay.displayText}
+                      </td>
+                      <td className="px-2 py-2.5 align-top text-right text-zinc-400 whitespace-nowrap">
+                        {p.mrpPerPackagePaise ? fmtPaise(p.mrpPerPackagePaise) : p.mrp != null ? fmtRs(p.mrp) : '—'}
+                      </td>
+                      <td className="px-2 py-2.5 align-top text-right whitespace-nowrap">
+                        <div className="text-zinc-100 font-medium">
+                          {fmtPaise(packageRatePaise)}/{packageUnit}
+                        </div>
+                        <div className="text-[10px] text-zinc-500">{taxBasisLabel}</div>
+                      </td>
+                      <td className="px-2 py-2.5 align-top">
+                        <div className="flex items-center gap-1">
+                          <input
+                            type="number"
+                            min={p.allowLooseSale ? '0.01' : '1'}
+                            step={p.allowLooseSale ? 'any' : '1'}
+                            value={item.quantity}
+                            onChange={(e) => onUpdateQty(idx, e.target.value)}
+                            data-testid={`qty-input-${p.code}`}
+                            className="w-16 bg-white/8 border border-white/15 rounded-lg px-2 py-1 text-xs text-white outline-none focus:border-emerald-500"
+                          />
+                          <select
+                            value={item.unit}
+                            onChange={(e) => onUpdateUnit(idx, e.target.value)}
+                            data-testid={`unit-select-${p.code}`}
+                            className="bg-zinc-900 border border-white/15 rounded-lg px-1.5 py-1 text-xs text-white outline-none focus:border-emerald-500"
+                          >
+                            {unitOptions.map((u) => (
+                              <option key={u} value={u}>
+                                {u}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      </td>
+                      <td className="px-2 py-2.5 align-top">
+                        {onUpdateDiscount ? (
+                          <div className="flex items-center gap-1">
+                            <select
+                              value={discMode}
+                              onChange={(e) => {
+                                const m = e.target.value as AdditionalDiscountMode;
+                                onUpdateDiscount(idx, m, m === 'none' ? '' : discVal);
+                              }}
+                              data-testid={`disc-mode-${p.code}`}
+                              className="bg-zinc-900 border border-white/15 rounded-lg px-1.5 py-1 text-[11px] text-white outline-none focus:border-amber-500"
+                            >
+                              <option value="none">—</option>
+                              <option value="percent">%</option>
+                              <option value="amount">₹</option>
+                            </select>
+                            <input
+                              type="number"
+                              min="0"
+                              max={discMode === 'percent' ? '100' : undefined}
+                              step="0.01"
+                              disabled={discMode === 'none'}
+                              value={discVal}
+                              onChange={(e) => onUpdateDiscount(idx, discMode, e.target.value)}
+                              placeholder="0"
+                              data-testid={`disc-val-${p.code}`}
+                              className="w-16 bg-white/8 border border-white/15 rounded-lg px-1.5 py-1 text-xs text-white disabled:opacity-35 outline-none focus:border-amber-500"
+                            />
+                          </div>
+                        ) : (
+                          <span className="text-zinc-500">—</span>
+                        )}
+                        {totalDiscLinePaise > 0 && (
+                          <div className="text-[10px] text-amber-300 mt-0.5">-{fmtPaise(totalDiscLinePaise)}</div>
+                        )}
+                      </td>
+                      <td className="px-2 py-2.5 align-top text-right text-zinc-200 whitespace-nowrap">
+                        {fmtPaise(finalRatePaise)}
+                      </td>
+                      <td className="px-2 py-2.5 align-top text-right text-zinc-400 whitespace-nowrap">
+                        {p.gstRate ?? 0}%
+                      </td>
+                      <td
+                        data-testid={`line-total-${p.code}`}
+                        className="px-2 py-2.5 align-top text-right font-bold text-emerald-400 whitespace-nowrap"
+                      >
+                        {fmtPaise(finalLineTotalPaise)}
+                      </td>
+                      <td className="px-2 py-2.5 align-top text-center">
+                        <button
+                          type="button"
+                          onClick={() => onRemoveItem(idx)}
+                          className="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition"
+                          aria-label={`Remove ${p.name}`}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </td>
+                    </tr>
+                    {err && (
+                      <tr>
+                        <td colSpan={10} className="px-2.5 py-1.5 bg-red-500/10 text-red-400 text-xs">
+                          <span data-testid={`line-error-${p.code}`} className="inline-flex items-center gap-1.5">
+                            <AlertTriangle size={12} /> {err}
+                          </span>
+                        </td>
+                      </tr>
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
     </div>
