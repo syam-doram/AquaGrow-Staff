@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   type StaffProduct,
   computeBaseQtyFromUnit,
+  computeReceiptDisplaySummary,
   computeStaffCartSummary,
   formatAvailableStockDisplay,
   formatExpiredStockDisplay,
@@ -373,4 +374,76 @@ test('Exclusive vs Inclusive GST billingHelpers never conflate sellingTaxBasis o
   assert.ok(validateLineItemInput({ product: inclProd, quantity: '1', unit: 'Bag', discountMode: 'percent', discountValue: '-5' }));
   assert.ok(validateLineItemInput({ product: inclProd, quantity: '1', unit: 'Bag', discountMode: 'percent', discountValue: '105' }));
   assert.ok(validateLineItemInput({ product: inclProd, quantity: '1', unit: 'Bag', discountMode: 'amount', discountValue: '1500' }));
+});
+
+test('Overall bill discount does not show discounts on individual product rows in PDF/Receipt', () => {
+  const overallOnlyInvoice = {
+    originalSubtotalPaise: 893835,
+    productDiscountTotalPaise: 0,
+    overallDiscountPaise: 25000,
+    discountTotalPaise: 25000,
+    subtotalPaise: 778510,
+    gstTotalPaise: 90325,
+    totalAmountPaise: 868835,
+    items: [
+      { productName: 'ALPHA PRO ADVANCE', quantity: 1, gstPercent: 0, discountAmountPaise: 6083, gstAmountPaise: 0, totalPaise: 211382 },
+      { productName: 'PRO SOFT', quantity: 2, gstPercent: 18, discountAmountPaise: 4810, gstAmountPaise: 25502, totalPaise: 167180 },
+      { productName: 'K -MAX', quantity: 2, gstPercent: 18, discountAmountPaise: 7334, gstAmountPaise: 38878, totalPaise: 254866 },
+      { productName: 'SUPER BIOTIC', quantity: 1, gstPercent: 0, discountAmountPaise: 1879, gstAmountPaise: 0, totalPaise: 65321 },
+      { productName: 'Soda Mix', quantity: 2, gstPercent: 18, discountAmountPaise: 4894, gstAmountPaise: 25945, totalPaise: 170086 },
+    ],
+  };
+
+  const overallSummary = computeReceiptDisplaySummary(overallOnlyInvoice);
+  assert.equal(overallSummary.hasAnyProductDiscount, false);
+  assert.equal(overallSummary.itemsSubtotalPaise, 893835);
+  assert.equal(overallSummary.billDiscountPaise, 25000);
+  assert.equal(overallSummary.itemsSubtotalPaise - overallSummary.billDiscountPaise, 868835);
+  assert.deepEqual(
+    overallSummary.lines.map((l) => l.productDiscPaise),
+    [0, 0, 0, 0, 0]
+  );
+  assert.deepEqual(
+    overallSummary.lines.map((l) => l.displayTotalPaise),
+    [217465, 171990, 262200, 67200, 174980]
+  );
+  assert.equal(overallSummary.lines[1].displayGstPaise, 26236);
+
+  // Mixed: product discount only on Item 1, Item 2 has no product discount + overall bill discount
+  const mixedInvoice = {
+    productDiscountTotalPaise: 10000,
+    overallDiscountPaise: 5000,
+    discountTotalPaise: 15000,
+    totalAmountPaise: 185000,
+    items: [
+      {
+        productName: 'Item A',
+        quantity: 1,
+        gstPercent: 18,
+        discountMode: 'amount',
+        discountAmount: 100,
+        originalTotalPaise: 100000,
+        discountAmountPaise: 12368, // 10000 product + 2368 bill alloc
+        totalPaise: 87632,
+      },
+      {
+        productName: 'Item B',
+        quantity: 1,
+        gstPercent: 18,
+        discountMode: 'none',
+        originalTotalPaise: 100000,
+        discountAmountPaise: 2632, // 0 product + 2632 bill alloc
+        totalPaise: 97368,
+      },
+    ],
+  };
+  const mixedSummary = computeReceiptDisplaySummary(mixedInvoice);
+  assert.equal(mixedSummary.hasAnyProductDiscount, true);
+  assert.equal(mixedSummary.lines[0].productDiscPaise, 10000);
+  assert.equal(mixedSummary.lines[0].displayTotalPaise, 90000);
+  assert.equal(mixedSummary.lines[1].productDiscPaise, 0);
+  assert.equal(mixedSummary.lines[1].displayTotalPaise, 100000);
+  assert.equal(mixedSummary.itemsSubtotalPaise, 190000);
+  assert.equal(mixedSummary.billDiscountPaise, 5000);
+  assert.equal(mixedSummary.itemsSubtotalPaise - mixedSummary.billDiscountPaise, 185000);
 });

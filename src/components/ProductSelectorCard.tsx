@@ -265,10 +265,10 @@ export const ProductSelectorCard: React.FC<Props> = ({
                 const unitOptions = getCompatibleBillingUnits(p);
                 const { packageRatePaise } = getPackageAndUnitRatesPaise(p, billingMode);
                 const est = previewLineEstimatePaise(item, billingMode);
-                const sumLine = summaryLines?.[idx];
-                const finalRatePaise = sumLine?.finalUnitRatePaise ?? est.unitRatePaise;
-                const finalLineTotalPaise = sumLine?.totalPaise ?? est.totalPaise;
-                const totalDiscLinePaise = sumLine?.totalDiscountPaise ?? est.productDiscountPaise;
+                void summaryLines;
+                const finalRatePaise = est.unitRatePaise;
+                const finalLineTotalPaise = est.totalPaise;
+                const totalDiscLinePaise = est.productDiscountPaise;
                 const err = validateLineItemInput(item, billingMode);
                 const qtyNum = Number(item.quantity) || 0;
                 const baseEquivalent = computeBaseQtyFromUnit(p, qtyNum, item.unit);

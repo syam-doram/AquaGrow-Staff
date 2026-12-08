@@ -928,6 +928,132 @@ export function computeStaffCartSummary(params: {
   };
 }
 
+export interface ReceiptDisplayLine {
+  item: any;
+  productDiscPaise: number;
+  billAllocPaise: number;
+  displayTotalPaise: number;
+  displayGstPaise: number;
+}
+
+export interface ReceiptDisplaySummary {
+  lines: ReceiptDisplayLine[];
+  hasAnyProductDiscount: boolean;
+  itemsSubtotalPaise: number;
+  productDiscountTotalPaise: number;
+  billDiscountPaise: number;
+  totalDiscountPaise: number;
+}
+
+/**
+ * Separates per-product discounts from pro-rata Overall Bill Discount allocations
+ * so invoice tables only discount products that actually received a product discount,
+ * while overall bill discounts are deducted once at the bill summary level.
+ */
+export function computeReceiptDisplaySummary(
+  invoice: any,
+  discountSummary?: {
+    originalSubtotalPaise?: number;
+    productDiscountTotalPaise?: number;
+    overallDiscountPaise?: number;
+    discountTotalPaise?: number;
+  } | null
+): ReceiptDisplaySummary {
+  const items: any[] = Array.isArray(invoice?.items) ? invoice.items : [];
+  const dSum = discountSummary || {};
+  const totalDiscPaise = Number(invoice?.discountTotalPaise ?? dSum.discountTotalPaise ?? 0);
+  const explicitProdTotal = invoice?.productDiscountTotalPaise ?? dSum.productDiscountTotalPaise;
+  const explicitOverall = invoice?.overallDiscountPaise ?? dSum.overallDiscountPaise;
+
+  const productDiscTotal = explicitProdTotal != null ? Number(explicitProdTotal) : 0;
+  const overallDisc =
+    explicitOverall != null
+      ? Number(explicitOverall)
+      : productDiscTotal === 0 && totalDiscPaise > 0
+        ? totalDiscPaise
+        : 0;
+
+  const lines: ReceiptDisplayLine[] = items.map((it) => {
+    const rawLineDisc = Math.max(0, Number(it.discountAmountPaise ?? 0));
+    const rawLineTotal = Number(
+      it.totalPaise != null ? it.totalPaise : Math.round((Number(it.total) || 0) * 100)
+    );
+    const gstPct = Number(it.gstPercent ?? 0);
+
+    let productDiscPaise = 0;
+    let billAllocPaise = 0;
+
+    if (it.productDiscountPaise != null || it.allocatedBillDiscountPaise != null) {
+      productDiscPaise = Math.max(
+        0,
+        Number(it.productDiscountPaise ?? Math.max(0, rawLineDisc - Number(it.allocatedBillDiscountPaise || 0)))
+      );
+      billAllocPaise = Math.max(
+        0,
+        Number(it.allocatedBillDiscountPaise ?? Math.max(0, rawLineDisc - productDiscPaise))
+      );
+    } else if (productDiscTotal === 0) {
+      productDiscPaise = 0;
+      billAllocPaise = rawLineDisc;
+    } else if (overallDisc === 0) {
+      productDiscPaise = rawLineDisc;
+      billAllocPaise = 0;
+    } else {
+      const baseLineTotal = Number(it.originalTotalPaise ?? rawLineTotal + rawLineDisc);
+      if (it.discountMode === 'amount' && Number(it.discountAmount || 0) > 0) {
+        productDiscPaise = Math.min(rawLineDisc, Math.round(Number(it.discountAmount) * 100));
+      } else if (it.discountMode === 'percent' && Number(it.discountPercent || 0) > 0) {
+        const pctScaled = BigInt(Math.round(Math.min(100, Number(it.discountPercent)) * 100));
+        productDiscPaise = Math.min(
+          rawLineDisc,
+          divideBigIntHalfAway(BigInt(baseLineTotal) * pctScaled, 10000n)
+        );
+      } else if (
+        it.discountMode === 'none' ||
+        (!it.discountMode && !(Number(it.discountPercent || 0) > 0) && !(Number(it.discountAmount || 0) > 0))
+      ) {
+        productDiscPaise = 0;
+      } else {
+        productDiscPaise = rawLineDisc;
+      }
+      billAllocPaise = Math.max(0, rawLineDisc - productDiscPaise);
+    }
+
+    const displayTotalPaise =
+      it.originalTotalPaise != null && productDiscPaise === 0
+        ? Number(it.originalTotalPaise)
+        : rawLineTotal + billAllocPaise;
+
+    const displayGstPaise =
+      billAllocPaise > 0
+        ? gstPct > 0
+          ? displayTotalPaise - convertTaxBasisPaiseClient(displayTotalPaise, gstPct, 'inclusive', 'exclusive')
+          : 0
+        : Number(it.gstAmountPaise ?? 0);
+
+    return {
+      item: it,
+      productDiscPaise,
+      billAllocPaise,
+      displayTotalPaise,
+      displayGstPaise,
+    };
+  });
+
+  const itemsSubtotalPaise = lines.reduce((s, l) => s + l.displayTotalPaise, 0);
+  const computedProdTotal = lines.reduce((s, l) => s + l.productDiscPaise, 0);
+  const hasAnyProductDiscount = computedProdTotal > 0;
+
+  return {
+    lines,
+    hasAnyProductDiscount,
+    itemsSubtotalPaise,
+    productDiscountTotalPaise: explicitProdTotal != null ? productDiscTotal : computedProdTotal,
+    billDiscountPaise: overallDisc,
+    totalDiscountPaise: totalDiscPaise,
+  };
+}
+
 export function generateIdempotencyKey(prefix = 'staff-bill'): string {
   const rnd = Math.random().toString(36).slice(2, 10);
   return `${prefix}-${Date.now()}-${rnd}`;

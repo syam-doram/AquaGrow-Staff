@@ -475,7 +475,11 @@ export const DiscountGovernancePanel: React.FC<Props> = ({
       {/* Bottom Billing Summary */}
       <div className="bg-white/5 border border-white/10 rounded-2xl p-4 space-y-2 text-xs">
         <div className="flex items-center justify-between text-zinc-400">
-          <span>{t('originalSubtotal')}</span>
+          <span>
+            {(displaySummary.productDiscountTotalPaise || 0) === 0
+              ? 'Subtotal'
+              : t('originalSubtotal')}
+          </span>
           <span data-testid="summary-original-subtotal" className="text-zinc-200 font-semibold">
             {fmtPaise(displaySummary.originalSubtotalPaise)}
           </span>
@@ -483,21 +487,34 @@ export const DiscountGovernancePanel: React.FC<Props> = ({
         {(displaySummary.productDiscountTotalPaise || 0) > 0 && (
           <div className="flex items-center justify-between text-amber-300">
             <span>{t('productDiscount')}</span>
-            <span>-{fmtPaise(displaySummary.productDiscountTotalPaise)}</span>
+            <span
+              data-testid={
+                (displaySummary.overallDiscountPaise || 0) === 0 ? 'summary-total-discount' : undefined
+              }
+            >
+              -{fmtPaise(displaySummary.productDiscountTotalPaise)}
+            </span>
           </div>
         )}
         {(displaySummary.overallDiscountPaise || 0) > 0 && (
           <div className="flex items-center justify-between text-amber-300">
-            <span>{t('overallBillDiscount')}</span>
-            <span>-{fmtPaise(displaySummary.overallDiscountPaise)}</span>
+            <span>Bill Discount</span>
+            <span
+              data-testid={
+                (displaySummary.productDiscountTotalPaise || 0) === 0 ? 'summary-total-discount' : undefined
+              }
+            >
+              -{fmtPaise(displaySummary.overallDiscountPaise)}
+            </span>
           </div>
         )}
-        {(displaySummary.discountTotalPaise || 0) > 0 && (
-          <div className="flex items-center justify-between font-semibold text-amber-200 border-t border-white/8 pt-1.5">
-            <span>{t('totalDiscountSaved')} ({displaySummary.additionalDiscountPercent ?? 0}%)</span>
-            <span data-testid="summary-total-discount">-{fmtPaise(displaySummary.discountTotalPaise)}</span>
-          </div>
-        )}
+        {(displaySummary.productDiscountTotalPaise || 0) > 0 &&
+          (displaySummary.overallDiscountPaise || 0) > 0 && (
+            <div className="flex items-center justify-between font-semibold text-amber-200 border-t border-white/8 pt-1.5">
+              <span>{t('totalDiscountSaved')} ({displaySummary.additionalDiscountPercent ?? 0}%)</span>
+              <span data-testid="summary-total-discount">-{fmtPaise(displaySummary.discountTotalPaise)}</span>
+            </div>
+          )}
         <div className="flex items-center justify-between text-zinc-400 pt-1">
           <span>{t('taxableAmount')}</span>
           <span className="text-zinc-200">{fmtPaise(displaySummary.subtotalPaise)}</span>
