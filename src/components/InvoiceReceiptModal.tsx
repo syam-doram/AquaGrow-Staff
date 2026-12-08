@@ -219,14 +219,6 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
           .join('')}</ul></div>`
       : '';
 
-    const gstSummaryRows = hasGst && (contract.hsnTaxSummary || []).length
-      ? `<div class="box"><h3>HSN / GST Slab Split</h3><table><thead><tr><th>HSN</th><th class="num">GST %</th><th class="num">Taxable</th><th class="num">CGST</th><th class="num">SGST</th><th class="num">Total GST</th></tr></thead><tbody>${(contract.hsnTaxSummary || [])
-          .map(
-            (g) => `<tr><td>${escapeHtml(g.hsnCode)}</td><td class="num">${escapeHtml(g.gstPercent)}%</td><td class="num">${escapeHtml(fmtPaise(g.taxablePaise))}</td><td class="num">${escapeHtml(fmtPaise(g.cgstPaise))}</td><td class="num">${escapeHtml(fmtPaise(g.sgstPaise))}</td><td class="num">${escapeHtml(fmtPaise(g.gstPaise))}</td></tr>`
-          )
-          .join('')}</tbody></table></div>`
-      : '';
-
     return `<!doctype html>
 <html>
 <head>
@@ -296,7 +288,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
     <tr class="grand"><td>Grand Total Payable</td><td class="num">${escapeHtml(inv.totalAmountPaise != null ? fmtPaise(inv.totalAmountPaise) : fmtRs(inv.totalAmount))}</td></tr>`}
   </table>
   ${inv.discountReason ? `<div class="muted" style="text-align:right;margin-bottom:8px;">Discount Note: ${escapeHtml(inv.discountReason)}</div>` : ''}
-  ${gstSummaryRows}${usageBlock}
+  ${usageBlock}
   <div class="footer">
     <span>Thank you for choosing KAKATIYA AQUA NEEDS!</span>
     <span>Authorized Signatory</span>
