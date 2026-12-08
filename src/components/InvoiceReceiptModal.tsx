@@ -18,12 +18,21 @@ import { useStaffI18n } from '../i18n/staffLabels';
 
 interface PrintContract {
   documentType?: string;
+  documentTitle?: string;
+  taxRegistration?: {
+    isGstRegistered?: boolean;
+    gstin?: string | null;
+    invoiceTitle?: string;
+    note?: string;
+  };
   generatedAt?: string;
   company?: {
     name?: string;
     legalName?: string;
-    address?: string;
+    gstin?: string;
+    address?: any;
     phone?: string;
+    phoneNumber?: string;
   };
   customer?: {
     customerType?: string;
@@ -39,6 +48,16 @@ interface PrintContract {
     pondLabel?: string;
   } | null;
   invoice: any;
+  discountSummary?: {
+    originalSubtotalPaise?: number;
+    productDiscountTotalPaise?: number;
+    overallDiscountMode?: string;
+    overallDiscountValue?: number;
+    overallDiscountPaise?: number;
+    discountTotalPaise?: number;
+    additionalDiscountPercent?: number;
+    discountReason?: string;
+  };
   hsnTaxSummary?: Array<{
     hsnCode: string;
     gstPercent: number;
@@ -148,18 +167,32 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
     if (!contract) return '';
     const inv = contract.invoice;
     const cust = contract.customer;
-    const isBillOfSupply = (inv.gstTotalPaise ?? 0) === 0;
-    const docHeading = isBillOfSupply ? 'BILL OF SUPPLY' : 'TAX INVOICE';
+    const hasGstin = Boolean(contract.taxRegistration?.isGstRegistered ?? contract.company?.gstin);
+    const hasGst = Number(inv.gstTotalPaise ?? 0) > 0;
+    const docHeading =
+      contract.documentTitle ||
+      (hasGstin && hasGst ? 'TAX INVOICE' : hasGstin ? 'BILL OF SUPPLY' : 'RETAIL INVOICE');
+    const addrText =
+      typeof contract.company?.address === 'string'
+        ? contract.company.address
+        : contract.company?.address
+          ? [contract.company.address.line1, contract.company.address.city, contract.company.address.state, contract.company.address.pincode].filter(Boolean).join(', ')
+          : 'Aquaculture Inputs & Advisory';
+    const dSum = contract.discountSummary || {};
+    const discTotal = Number(inv.discountTotalPaise ?? dSum.discountTotalPaise ?? 0);
+
     const itemsRows = (inv.items || [])
       .map(
         (it: any, i: number) => `
       <tr>
         <td>${i + 1}</td>
-        <td><strong>${escapeHtml(it.productName || it.productId?.name)}</strong><br/><span class="muted">${escapeHtml(it.productCode || '')}</span></td>
+        <td><strong>${escapeHtml(it.productName || it.productId?.name)}</strong><br/><span class="muted">${escapeHtml(it.productCode || '')}${it.batchNumber ? ` · Batch: ${escapeHtml(it.batchNumber)}` : ''}</span></td>
         <td>${escapeHtml(it.hsnCode || it.productId?.hsnCode || '—')}</td>
         <td class="num">${escapeHtml(it.quantity)} ${escapeHtml(it.unit || 'unit')}</td>
-        <td class="num">${escapeHtml(it.unitPricePaise != null ? fmtPaise(it.unitPricePaise) : fmtRs(it.unitPrice))}</td>
-        <td class="num">${escapeHtml(it.gstPercent ?? 0)}%</td>
+        <td class="num">${it.mrpPerPackagePaise ? escapeHtml(fmtPaise(it.mrpPerPackagePaise)) : '—'}</td>
+        <td class="num">${escapeHtml(fmtPaise(it.approvedRatePaise ?? it.unitPricePaise))}<br/><span class="muted">${escapeHtml(it.sellingTaxBasis === 'exclusive' || it.gstInclusive === false ? 'Excl. GST' : 'Incl. GST')}</span></td>
+        <td class="num">${(it.discountAmountPaise || 0) > 0 ? `-${escapeHtml(fmtPaise(it.discountAmountPaise))}` : '—'}</td>
+        <td class="num">${escapeHtml(it.gstPercent ?? 0)}%<br/><span class="muted">${escapeHtml(fmtPaise(it.gstAmountPaise ?? 0))}</span></td>
         <td class="num"><strong>${escapeHtml(it.totalPaise != null ? fmtPaise(it.totalPaise) : fmtRs(it.total))}</strong></td>
       </tr>`
       )
@@ -182,36 +215,46 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
           .join('')}</ul></div>`
       : '';
 
+    const gstSummaryRows = hasGst && (contract.hsnTaxSummary || []).length
+      ? `<div class="box"><h3>HSN / GST Slab Split</h3><table><thead><tr><th>HSN</th><th class="num">GST %</th><th class="num">Taxable</th><th class="num">CGST</th><th class="num">SGST</th><th class="num">Total GST</th></tr></thead><tbody>${(contract.hsnTaxSummary || [])
+          .map(
+            (g) => `<tr><td>${escapeHtml(g.hsnCode)}</td><td class="num">${escapeHtml(g.gstPercent)}%</td><td class="num">${escapeHtml(fmtPaise(g.taxablePaise))}</td><td class="num">${escapeHtml(fmtPaise(g.cgstPaise))}</td><td class="num">${escapeHtml(fmtPaise(g.sgstPaise))}</td><td class="num">${escapeHtml(fmtPaise(g.gstPaise))}</td></tr>`
+          )
+          .join('')}</tbody></table></div>`
+      : '';
+
     return `<!doctype html>
 <html>
 <head>
   <meta charset="utf-8" />
   <title>${escapeHtml(inv.invoiceNumber || invoiceId)} — KAKATIYA AQUA NEEDS</title>
   <style>
-    body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 24px; font-size: 12px; }
-    .hdr { display: flex; justify-content: space-between; border-bottom: 2px solid #047857; padding-bottom: 10px; margin-bottom: 14px; }
+    body { font-family: Arial, Helvetica, sans-serif; color: #111; margin: 22px; font-size: 11px; }
+    .hdr { display: flex; justify-content: space-between; border-bottom: 2px solid #047857; padding-bottom: 10px; margin-bottom: 12px; }
     .hdr h1 { margin: 0; font-size: 18px; color: #065f46; }
-    .muted { color: #555; font-size: 11px; }
-    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
-    .box { border: 1px solid #d4d4d8; border-radius: 6px; padding: 10px; margin-bottom: 12px; }
-    .box h3 { margin: 0 0 6px 0; font-size: 12px; text-transform: uppercase; color: #3f3f46; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-    th, td { border: 1px solid #e4e4e7; padding: 6px 8px; text-align: left; }
-    th { background: #f4f4f5; font-size: 11px; }
+    .muted { color: #555; font-size: 10px; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 12px; }
+    .box { border: 1px solid #d4d4d8; border-radius: 6px; padding: 9px; margin-bottom: 10px; }
+    .box h3 { margin: 0 0 6px 0; font-size: 11px; text-transform: uppercase; color: #3f3f46; }
+    table { width: 100%; border-collapse: collapse; margin-bottom: 10px; }
+    th, td { border: 1px solid #e4e4e7; padding: 5px 6px; text-align: left; vertical-align: top; }
+    th { background: #f4f4f5; font-size: 10px; }
     .num { text-align: right; }
-    .totals { max-width: 280px; margin-left: auto; }
+    .totals { max-width: 320px; margin-left: auto; }
     .totals td { border: none; padding: 3px 6px; }
-    .grand { font-size: 14px; font-weight: bold; border-top: 1px solid #111 !important; }
+    .grand { font-size: 13px; font-weight: bold; border-top: 1px solid #111 !important; }
+    .footer { margin-top: 18px; padding-top: 10px; border-top: 1px solid #d4d4d8; display: flex; justify-content: space-between; font-size: 10px; color: #52525b; }
   </style>
 </head>
 <body>
   <div class="hdr">
     <div>
       <h1>${escapeHtml(contract.company?.name || 'KAKATIYA AQUA NEEDS')}</h1>
-      <div class="muted">${escapeHtml(contract.company?.address || 'Aquaculture Inputs & Advisory')} ${contract.company?.phone ? '· ' + escapeHtml(contract.company.phone) : ''}</div>
+      <div class="muted">${escapeHtml(addrText)} ${contract.company?.phone || contract.company?.phoneNumber ? '· ' + escapeHtml(contract.company?.phone || contract.company?.phoneNumber) : ''}</div>
+      <div class="muted">${contract.company?.gstin ? `GSTIN: <strong>${escapeHtml(contract.company.gstin)}</strong>` : 'GSTIN: Not Registered (Printed as Retail Invoice)'}</div>
     </div>
     <div style="text-align:right">
-      <strong>${docHeading}</strong><br/>
+      <strong style="font-size:13px">${escapeHtml(docHeading)}</strong><br/>
       <div>Invoice #: <strong>${escapeHtml(inv.invoiceNumber || inv._id)}</strong></div>
       <div class="muted">${escapeHtml(fmtIstDateTime(inv.createdAt))}</div>
     </div>
@@ -221,32 +264,40 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
       <h3>Customer Details</h3>
       <div><strong>${escapeHtml(cust?.name || 'Walk-in Customer')}</strong> ${cust?.farmerCode ? `(${escapeHtml(cust.farmerCode)})` : ''}</div>
       <div>Phone: ${escapeHtml(cust?.phoneNumber || '—')}</div>
-      <div>${escapeHtml(cust?.address || cust?.village || '')}</div>
+      <div>${escapeHtml([cust?.village, cust?.address].filter(Boolean).join(' · ') || '—')}</div>
       ${contract.culture ? `<div>Culture: ${escapeHtml(contract.culture.cultureId)} (${escapeHtml(contract.culture.cropType || '')})</div>` : ''}
     </div>
     <div class="box">
       <h3>Payment Summary</h3>
-      <div>Payment Mode: <strong>${escapeHtml(inv.paymentMode || 'Cash')}</strong></div>
-      <div>Payment Status: <strong>${escapeHtml(String(inv.paymentStatus || inv.status || '').toUpperCase())}</strong></div>
+      <div>Billing / Mode: <strong>${escapeHtml(String(inv.billingMode || 'cash').toUpperCase())} / ${escapeHtml(inv.paymentMode || 'Cash')}</strong></div>
+      <div>Status: <strong>${escapeHtml(String(inv.paymentStatus || inv.status || '').toUpperCase())}</strong></div>
       <div>Paid: ${escapeHtml(inv.paidAmountPaise != null ? fmtPaise(inv.paidAmountPaise) : fmtRs(inv.paidAmount))}</div>
       <div>Credit Due: ${escapeHtml(inv.creditAmountPaise != null ? fmtPaise(inv.creditAmountPaise) : fmtRs(inv.creditAmount))}</div>
     </div>
   </div>
   <table>
     <thead>
-      <tr><th>#</th><th>Product</th><th>HSN</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">GST</th><th class="num">Total</th></tr>
+      <tr><th>#</th><th>Product / Batch</th><th>HSN</th><th class="num">Qty</th><th class="num">MRP</th><th class="num">Approved Rate</th><th class="num">Addl Disc</th><th class="num">GST</th><th class="num">Total</th></tr>
     </thead>
     <tbody>${itemsRows}</tbody>
   </table>
   <table class="totals">
-    <tr><td>Taxable Subtotal</td><td class="num">${escapeHtml(fmtPaise(inv.subtotalPaise))}</td></tr>
+    ${discTotal > 0 ? `
+    <tr><td>Original Subtotal</td><td class="num">${escapeHtml(fmtPaise(inv.originalSubtotalPaise ?? dSum.originalSubtotalPaise ?? ((inv.totalAmountPaise || 0) + discTotal)))}</td></tr>
+    ${(inv.productDiscountTotalPaise || 0) > 0 ? `<tr><td>Product Discount</td><td class="num">-${escapeHtml(fmtPaise(inv.productDiscountTotalPaise))}</td></tr>` : ''}
+    ${(inv.overallDiscountPaise || 0) > 0 ? `<tr><td>Overall Bill Discount</td><td class="num">-${escapeHtml(fmtPaise(inv.overallDiscountPaise))}</td></tr>` : ''}
+    <tr><td><strong>Total Discount Saved</strong></td><td class="num"><strong>-${escapeHtml(fmtPaise(discTotal))}</strong></td></tr>` : ''}
+    <tr><td>Taxable Value</td><td class="num">${escapeHtml(fmtPaise(inv.subtotalPaise))}</td></tr>
     <tr><td>GST Total</td><td class="num">${escapeHtml(fmtPaise(inv.gstTotalPaise))}</td></tr>
-    <tr class="grand"><td>Grand Total</td><td class="num">${escapeHtml(inv.totalAmountPaise != null ? fmtPaise(inv.totalAmountPaise) : fmtRs(inv.totalAmount))}</td></tr>
+    <tr class="grand"><td>Grand Total Payable</td><td class="num">${escapeHtml(inv.totalAmountPaise != null ? fmtPaise(inv.totalAmountPaise) : fmtRs(inv.totalAmount))}</td></tr>
   </table>
-  ${usageBlock}
-  <p class="muted" style="text-align:center;margin-top:20px">Thank you for choosing KAKATIYA AQUA NEEDS</p>
-</body>
-</html>`;
+  ${inv.discountReason ? `<div class="muted" style="text-align:right;margin-bottom:8px;">Discount Note: ${escapeHtml(inv.discountReason)}</div>` : ''}
+  ${gstSummaryRows}${usageBlock}
+  <div class="footer">
+    <span>Thank you for choosing KAKATIYA AQUA NEEDS!</span>
+    <span>Authorized Signatory</span>
+  </div>
+</body></html>`;
   };
 
   const openPrintOrPdf = (triggerPrint: boolean) => {
@@ -331,7 +382,9 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                 {inv?.invoiceNumber || t('invoiceTitle')}
               </h2>
               <p className="text-[11px] text-zinc-400">
-                {(inv?.gstTotalPaise ?? 0) === 0 ? 'Bill of Supply' : 'Tax Invoice'} · KAKATIYA AQUA NEEDS
+                {contract
+                  ? (contract.documentTitle || ((inv?.gstTotalPaise ?? 0) === 0 ? t('billOfSupplyLabel') : contract?.company?.gstin ? t('taxInvoiceLabel') : t('retailInvoiceLabel')))
+                  : t('invoiceTitle')} · KAKATIYA AQUA NEEDS
               </p>
             </div>
           </div>
@@ -395,7 +448,9 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                       <th className="text-left px-3 py-2">Product</th>
                       <th className="text-left px-3 py-2">HSN</th>
                       <th className="text-right px-3 py-2">Qty</th>
+                      <th className="text-right px-3 py-2">MRP</th>
                       <th className="text-right px-3 py-2">Rate</th>
+                      <th className="text-right px-3 py-2">Disc</th>
                       <th className="text-right px-3 py-2">GST</th>
                       <th className="text-right px-3 py-2">Total</th>
                     </tr>
@@ -406,7 +461,9 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                         <td className="px-3 py-2 font-medium">{it.productName || it.productId?.name}</td>
                         <td className="px-3 py-2 font-mono text-zinc-400">{it.hsnCode || it.productId?.hsnCode || '—'}</td>
                         <td className="px-3 py-2 text-right">{it.quantity} {it.unit}</td>
-                        <td className="px-3 py-2 text-right">{it.unitPricePaise != null ? fmtPaise(it.unitPricePaise) : fmtRs(it.unitPrice)}</td>
+                        <td className="px-3 py-2 text-right text-zinc-400">{it.mrpPerPackagePaise ? fmtPaise(it.mrpPerPackagePaise) : '—'}</td>
+                        <td className="px-3 py-2 text-right">{it.approvedRatePaise != null ? fmtPaise(it.approvedRatePaise) : it.unitPricePaise != null ? fmtPaise(it.unitPricePaise) : fmtRs(it.unitPrice)}</td>
+                        <td className="px-3 py-2 text-right text-amber-300">{(it.discountAmountPaise || 0) > 0 ? `-${fmtPaise(it.discountAmountPaise)}` : '—'}</td>
                         <td className="px-3 py-2 text-right">{it.gstPercent ?? 0}%</td>
                         <td className="px-3 py-2 text-right font-semibold text-emerald-400">
                           {it.totalPaise != null ? fmtPaise(it.totalPaise) : fmtRs(it.total)}
@@ -416,6 +473,15 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                   </tbody>
                 </table>
               </div>
+              {(inv.discountTotalPaise || 0) > 0 && (
+                <div className="bg-amber-500/8 border border-amber-500/20 rounded-xl px-3.5 py-2 text-xs text-amber-200 flex flex-wrap justify-between gap-2">
+                  <span>
+                    Original: <strong>{fmtPaise(inv.originalSubtotalPaise ?? ((inv.totalAmountPaise || 0) + (inv.discountTotalPaise || 0)))}</strong> ·
+                    Saved: <strong>-{fmtPaise(inv.discountTotalPaise)}</strong>
+                  </span>
+                  {inv.discountReason && <span>Reason: {inv.discountReason}</span>}
+                </div>
+              )}
 
               {/* Product Usage Instructions */}
               {(contract.dosageSummary || []).length > 0 && (

@@ -14,17 +14,19 @@ import {
 import api from '../services/api';
 import { useStaffI18n } from '../i18n/staffLabels';
 import {
+  AdditionalDiscountMode,
   BillingLineItem,
   StaffProduct,
+  computeStaffCartSummary,
   extractApiError,
   fmtIstDate,
   fmtPaise,
   generateIdempotencyKey,
   getDefaultPackageUnit,
-  previewLineEstimatePaise,
   validateLineItemInput,
 } from '../utils/billingHelpers';
 import { ProductSelectorCard } from '../components/ProductSelectorCard';
+import { DiscountGovernancePanel, type DiscountGateState } from '../components/DiscountGovernancePanel';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
 
 interface ShopFarmerRow {
@@ -88,6 +90,11 @@ export default function CreditBillingPage() {
 
   // Cart & optional upfront partial payment
   const [items, setItems] = useState<BillingLineItem[]>([]);
+  const [overallDiscountMode, setOverallDiscountMode] = useState<AdditionalDiscountMode>('none');
+  const [overallDiscountValue, setOverallDiscountValue] = useState('');
+  const [discountReason, setDiscountReason] = useState('');
+  const [discountResetSignal, setDiscountResetSignal] = useState(0);
+  const [discountGate, setDiscountGate] = useState<DiscountGateState>({ blocked: false, blockMessage: null });
   const [upfrontAmount, setUpfrontAmount] = useState('');
   const [upfrontMode, setUpfrontMode] = useState<'Cash' | 'UPI' | 'Bank'>('Cash');
   const [upfrontRef, setUpfrontRef] = useState('');
@@ -180,23 +187,30 @@ export default function CreditBillingPage() {
     setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, unit } : it)));
   };
 
+  const updateDiscount = (idx: number, discountMode: AdditionalDiscountMode, discountValue: string) => {
+    setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, discountMode, discountValue } : it)));
+  };
+
   const removeItem = (idx: number) => {
     setItems((prev) => prev.filter((_, i) => i !== idx));
   };
 
-  const estimateTotals = useMemo(() => {
-    return items.reduce(
-      (acc, item) => {
-        const est = previewLineEstimatePaise(item, 'credit');
-        return {
-          taxablePaise: acc.taxablePaise + est.taxablePaise,
-          gstPaise: acc.gstPaise + est.gstPaise,
-          totalPaise: acc.totalPaise + est.totalPaise,
-        };
-      },
-      { taxablePaise: 0, gstPaise: 0, totalPaise: 0 }
-    );
-  }, [items]);
+  const cartSummary = useMemo(
+    () =>
+      computeStaffCartSummary({
+        billingMode: 'credit',
+        items,
+        overallDiscountMode,
+        overallDiscountValue,
+      }),
+    [items, overallDiscountMode, overallDiscountValue]
+  );
+
+  const estimateTotals = {
+    taxablePaise: cartSummary.taxablePaise,
+    gstPaise: cartSummary.gstPaise,
+    totalPaise: cartSummary.totalPaise,
+  };
 
   const upfrontPaise = useMemo(() => {
     const val = Number(upfrontAmount || 0);
@@ -241,6 +255,10 @@ export default function CreditBillingPage() {
       setError(lineValidationError);
       return;
     }
+    if (discountGate.blocked) {
+      setError(discountGate.blockMessage || 'Additional discount requires valid reason or Admin approval.');
+      return;
+    }
     if (upfrontPaise >= estimateTotals.totalPaise && estimateTotals.totalPaise > 0) {
       setError('Full upfront payment should use Cash Billing (/invoice/cash). Reduce upfront payment or switch to Cash Billing.');
       return;
@@ -270,6 +288,7 @@ export default function CreditBillingPage() {
             }
           : { method: 'Credit', details: {} };
 
+      const ovNum = Number(overallDiscountValue || 0);
       const res = await api.post('/shop/sales', {
         customerType: 'shop_farmer',
         customerCategory: 'shop_farmer',
@@ -278,11 +297,24 @@ export default function CreditBillingPage() {
         farmerId: eligibility.farmerId,
         cultureId: selectedCultureId,
         whatsappOptIn,
-        items: items.map((i) => ({
-          productId: i.product._id,
-          quantity: Number(i.quantity),
-          unit: i.unit,
-        })),
+        items: items.map((i) => {
+          const dNum = Number(i.discountValue || 0);
+          return {
+            productId: i.product._id,
+            quantity: Number(i.quantity),
+            unit: i.unit,
+            ...(i.discountMode === 'amount' && dNum > 0
+              ? { discountMode: 'amount', discountAmount: dNum }
+              : i.discountMode === 'percent' && dNum > 0
+                ? { discountMode: 'percent', discountPercent: dNum }
+                : {}),
+          };
+        }),
+        ...(overallDiscountMode !== 'none' && ovNum > 0
+          ? { overallDiscount: { mode: overallDiscountMode, value: ovNum } }
+          : {}),
+        ...(discountReason.trim() ? { discountReason: discountReason.trim() } : {}),
+        ...(discountGate.discountApprovalId ? { discountApprovalId: discountGate.discountApprovalId } : {}),
         payment,
         notes: notes.trim() || undefined,
         idempotencyKey,
@@ -295,6 +327,10 @@ export default function CreditBillingPage() {
       });
 
       setItems([]);
+      setOverallDiscountMode('none');
+      setOverallDiscountValue('');
+      setDiscountReason('');
+      setDiscountResetSignal((c) => c + 1);
       setUpfrontAmount('');
       setUpfrontRef('');
       setNotes('');
@@ -572,7 +608,28 @@ export default function CreditBillingPage() {
           onAddProduct={addProduct}
           onUpdateQty={updateQty}
           onUpdateUnit={updateUnit}
+          onUpdateDiscount={updateDiscount}
+          summaryLines={cartSummary.lines}
           onRemoveItem={removeItem}
+        />
+
+        {/* Additional Discounts, Governance Check & Totals */}
+        <DiscountGovernancePanel
+          billingMode="credit"
+          customerType="shop_farmer"
+          farmerId={eligibility?.farmerId}
+          items={items}
+          cartSummary={cartSummary}
+          overallDiscountMode={overallDiscountMode}
+          overallDiscountValue={overallDiscountValue}
+          discountReason={discountReason}
+          onChangeOverallMode={setOverallDiscountMode}
+          onChangeOverallValue={setOverallDiscountValue}
+          onChangeDiscountReason={setDiscountReason}
+          onGateChange={setDiscountGate}
+          upfrontPaidPaise={upfrontPaise}
+          paymentModeLabel={upfrontPaise > 0 ? `Mixed (${upfrontMode} + Appu)` : 'Credit (Appu)'}
+          resetSignal={discountResetSignal}
         />
 
         {/* Credit Summary & Optional Partial Payment */}
@@ -664,6 +721,7 @@ export default function CreditBillingPage() {
                 !selectedCultureId ||
                 items.length === 0 ||
                 Boolean(lineValidationError) ||
+                discountGate.blocked ||
                 exceedsAvailableCredit
               }
               data-testid="submit-credit-bill-btn"

@@ -33,6 +33,7 @@ export interface StaffProduct {
   sellingDiscountPercent?: number;
   gstRate?: number;
   gstInclusive?: boolean;
+  sellingTaxBasis?: 'inclusive' | 'exclusive';
   allowLooseSale?: boolean;
   taxClassificationStatus?: string;
   taxVerified?: boolean;
@@ -64,10 +65,14 @@ export type ProductDisableReason =
   | 'Credit Rate Not Approved'
   | 'Invalid Product Configuration';
 
+export type AdditionalDiscountMode = 'none' | 'percent' | 'amount';
+
 export interface BillingLineItem {
   product: StaffProduct;
   quantity: string;
   unit: string;
+  discountMode?: AdditionalDiscountMode;
+  discountValue?: string;
 }
 
 export function fmtRs(v?: number | null): string {
@@ -634,7 +639,83 @@ export function validateLineItemInput(
   if (status.reasons.includes('Credit Rate Not Approved')) {
     return `"${item.product.name}" cannot be billed: Credit Rate Not Approved.`;
   }
+  const dMode = item.discountMode || 'none';
+  if (dMode !== 'none' && item.discountValue !== undefined && item.discountValue !== '') {
+    const dVal = Number(item.discountValue);
+    if (!Number.isFinite(dVal) || dVal < 0) {
+      return `Discount for "${item.product.name}" cannot be negative.`;
+    }
+    if (dMode === 'percent' && dVal > 100) {
+      return `Discount % for "${item.product.name}" cannot exceed 100%.`;
+    }
+    if (dMode === 'amount') {
+      const noDiscLine = previewLineEstimatePaise({ ...item, discountMode: 'none', discountValue: '' }, billingMode);
+      if (Math.round(dVal * 100) > noDiscLine.originalTotalPaise) {
+        return `Fixed discount ₹${dVal.toFixed(2)} exceeds line amount ${fmtPaise(noDiscLine.originalTotalPaise)} for "${item.product.name}".`;
+      }
+    }
+  }
   return null;
+}
+
+function divideBigIntHalfAway(numerator: bigint, denominator: bigint): number {
+  if (denominator <= 0n) return 0;
+  const negative = numerator < 0n;
+  const absNum = negative ? -numerator : numerator;
+  const q = absNum / denominator;
+  const r = absNum % denominator;
+  const rounded = r * 2n >= denominator ? q + 1n : q;
+  return Number(negative ? -rounded : rounded);
+}
+
+export function convertTaxBasisPaiseClient(
+  amountPaise: number,
+  gstPercent: number,
+  fromBasis: 'inclusive' | 'exclusive',
+  toBasis: 'inclusive' | 'exclusive'
+): number {
+  const safeAmt = Math.round(amountPaise || 0);
+  if (!Number.isFinite(safeAmt) || safeAmt === 0 || gstPercent <= 0 || fromBasis === toBasis) {
+    return safeAmt;
+  }
+  const scaled = BigInt(Math.round(gstPercent * 100));
+  if (fromBasis === 'inclusive' && toBasis === 'exclusive') {
+    return divideBigIntHalfAway(BigInt(safeAmt) * 10000n, 10000n + scaled);
+  }
+  return divideBigIntHalfAway(BigInt(safeAmt) * (10000n + scaled), 10000n);
+}
+
+export function getLineSellingTaxBasis(
+  product: StaffProduct,
+  billingMode: 'cash' | 'credit' = 'cash'
+): 'inclusive' | 'exclusive' {
+  if (product.sellingTaxBasis === 'exclusive' || product.sellingTaxBasis === 'inclusive') {
+    return product.sellingTaxBasis;
+  }
+  if (product.gstInclusive === false) {
+    return 'exclusive';
+  }
+  void billingMode;
+  return 'inclusive';
+}
+
+function allocateProRataPaiseClient(totalToAllocate: number, weights: number[]): number[] {
+  if (weights.length === 0) return [];
+  const totalWeight = weights.reduce((s, w) => s + Math.max(0, w), 0);
+  if (totalWeight <= 0 || totalToAllocate <= 0) return weights.map(() => 0);
+
+  const allocs = weights.map((w) => Math.floor((totalToAllocate * Math.max(0, w)) / totalWeight));
+  let remainder = totalToAllocate - allocs.reduce((s, a) => s + a, 0);
+  let idx = 0;
+  while (remainder > 0 && weights.length > 0) {
+    if (weights[idx % weights.length] > 0) {
+      allocs[idx % weights.length] += 1;
+      remainder -= 1;
+    }
+    idx += 1;
+    if (idx > weights.length * 3 && remainder > 0) break;
+  }
+  return allocs;
 }
 
 /** Preview line amount in paise using package-based default & proportional loose conversion (server remains source of truth). */
@@ -645,6 +726,12 @@ export function previewLineEstimatePaise(
   baseQty: number;
   ratePaise: number;
   unitRatePaise: number;
+  sellingTaxBasis: 'inclusive' | 'exclusive';
+  gstInclusive: boolean;
+  originalTaxablePaise: number;
+  originalGstPaise: number;
+  originalTotalPaise: number;
+  productDiscountPaise: number;
   taxablePaise: number;
   gstPaise: number;
   totalPaise: number;
@@ -653,20 +740,192 @@ export function previewLineEstimatePaise(
   const baseQty = computeBaseQtyFromUnit(item.product, qty, item.unit);
   const { packageRatePaise, factor } = getPackageAndUnitRatesPaise(item.product, billingMode);
   const pkgQty = factor > 0 ? baseQty / factor : qty;
-  const grossPaise = Math.round(packageRatePaise * pkgQty);
-  const unitRatePaise = qty > 0 ? Math.round(grossPaise / qty) : packageRatePaise;
+  const qtyScaled = BigInt(Math.max(0, Math.round(pkgQty * 1_000_000)));
+  const grossPaise = divideBigIntHalfAway(BigInt(packageRatePaise) * qtyScaled, 1_000_000n);
+  const unitRatePaise =
+    qty > 0 ? divideBigIntHalfAway(BigInt(grossPaise) * 1_000_000n, BigInt(Math.round(qty * 1_000_000))) : packageRatePaise;
   const gstPct = Number(item.product.gstRate || 0);
-  const hasDualModeRate =
-    billingMode === 'credit'
-      ? item.product.creditSellingRatePerPackagePaise != null || item.product.creditSellingRatePaise != null
-      : item.product.cashSellingRatePerPackagePaise != null || item.product.cashSellingRatePaise != null;
-  if (hasDualModeRate || item.product.gstInclusive !== false) {
-    const taxablePaise = gstPct > 0 ? Math.round((grossPaise * 100) / (100 + gstPct)) : grossPaise;
-    const gstPaise = grossPaise - taxablePaise;
-    return { baseQty, ratePaise: packageRatePaise, unitRatePaise, taxablePaise, gstPaise, totalPaise: grossPaise };
+  const sellingTaxBasis = getLineSellingTaxBasis(item.product, billingMode);
+  const gstInclusive = sellingTaxBasis === 'inclusive';
+
+  let origTaxable = grossPaise;
+  let origGst = 0;
+  let origTotal = grossPaise;
+  if (gstPct > 0) {
+    if (gstInclusive) {
+      origTaxable = convertTaxBasisPaiseClient(grossPaise, gstPct, 'inclusive', 'exclusive');
+      origGst = grossPaise - origTaxable;
+      origTotal = grossPaise;
+    } else {
+      origGst = divideBigIntHalfAway(BigInt(grossPaise) * BigInt(Math.round(gstPct * 100)), 10000n);
+      origTaxable = grossPaise;
+      origTotal = grossPaise + origGst;
+    }
   }
-  const gstPaise = Math.round((grossPaise * gstPct) / 100);
-  return { baseQty, ratePaise: packageRatePaise, unitRatePaise, taxablePaise: grossPaise, gstPaise, totalPaise: grossPaise + gstPaise };
+
+  let productDiscountPaise = 0;
+  let postTaxable = origTaxable;
+  let postGst = origGst;
+  let postTotal = origTotal;
+
+  const mode = item.discountMode || 'none';
+  const rawVal = Number(item.discountValue || 0);
+  if (mode === 'percent' && rawVal > 0) {
+    const clampedPct = Math.min(100, Math.max(0, rawVal));
+    const discPctScaled = BigInt(Math.round(clampedPct * 100));
+    if (gstInclusive || gstPct <= 0) {
+      const disc = divideBigIntHalfAway(BigInt(origTotal) * discPctScaled, 10000n);
+      postTotal = Math.max(0, origTotal - disc);
+      postTaxable = gstPct > 0 ? convertTaxBasisPaiseClient(postTotal, gstPct, 'inclusive', 'exclusive') : postTotal;
+      postGst = postTotal - postTaxable;
+    } else {
+      const discTax = divideBigIntHalfAway(BigInt(origTaxable) * discPctScaled, 10000n);
+      postTaxable = Math.max(0, origTaxable - discTax);
+      postGst = divideBigIntHalfAway(BigInt(postTaxable) * BigInt(Math.round(gstPct * 100)), 10000n);
+      postTotal = postTaxable + postGst;
+    }
+    productDiscountPaise = Math.max(0, origTotal - postTotal);
+  } else if (mode === 'amount' && rawVal > 0) {
+    const reqAmtPaise = Math.min(origTotal, Math.max(0, Math.round(rawVal * 100)));
+    postTotal = Math.max(0, origTotal - reqAmtPaise);
+    postTaxable = gstPct > 0 ? convertTaxBasisPaiseClient(postTotal, gstPct, 'inclusive', 'exclusive') : postTotal;
+    postGst = postTotal - postTaxable;
+    productDiscountPaise = reqAmtPaise;
+  }
+
+  return {
+    baseQty,
+    ratePaise: packageRatePaise,
+    unitRatePaise,
+    sellingTaxBasis,
+    gstInclusive,
+    originalTaxablePaise: origTaxable,
+    originalGstPaise: origGst,
+    originalTotalPaise: origTotal,
+    productDiscountPaise,
+    taxablePaise: postTaxable,
+    gstPaise: postGst,
+    totalPaise: postTotal,
+  };
+}
+
+export interface StaffCartSummaryResult {
+  billingMode: 'cash' | 'credit';
+  originalSubtotalPaise: number;
+  productDiscountTotalPaise: number;
+  overallDiscountPaise: number;
+  discountTotalPaise: number;
+  additionalDiscountPercent: number;
+  taxablePaise: number;
+  gstPaise: number;
+  totalPaise: number;
+  lines: Array<{
+    productId: string;
+    ratePaise: number;
+    sellingTaxBasis: 'inclusive' | 'exclusive';
+    originalTotalPaise: number;
+    productDiscountPaise: number;
+    allocatedBillDiscountPaise: number;
+    totalDiscountPaise: number;
+    finalUnitRatePaise: number;
+    taxablePaise: number;
+    gstPaise: number;
+    totalPaise: number;
+  }>;
+  gstSlabs: Array<{
+    gstPercent: number;
+    taxablePaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+    gstPaise: number;
+  }>;
+}
+
+export function computeStaffCartSummary(params: {
+  billingMode: 'cash' | 'credit';
+  items: BillingLineItem[];
+  overallDiscountMode?: AdditionalDiscountMode;
+  overallDiscountValue?: string;
+}): StaffCartSummaryResult {
+  const { billingMode, items, overallDiscountMode = 'none', overallDiscountValue = '' } = params;
+  const staged = items.map((item) => ({
+    item,
+    est: previewLineEstimatePaise(item, billingMode),
+  }));
+
+  const originalSubtotalPaise = staged.reduce((s, r) => s + r.est.originalTotalPaise, 0);
+  const postProdTotalPaise = staged.reduce((s, r) => s + r.est.totalPaise, 0);
+  const rawOverall = Math.max(0, Number(overallDiscountValue || 0));
+
+  let overallDiscountPaise = 0;
+  if (overallDiscountMode === 'percent' && rawOverall > 0) {
+    const pct = Math.min(100, rawOverall);
+    overallDiscountPaise = divideBigIntHalfAway(BigInt(postProdTotalPaise) * BigInt(Math.round(pct * 100)), 10000n);
+  } else if (overallDiscountMode === 'amount' && rawOverall > 0) {
+    overallDiscountPaise = Math.min(postProdTotalPaise, Math.round(rawOverall * 100));
+  }
+
+  const shares = allocateProRataPaiseClient(
+    overallDiscountPaise,
+    staged.map((r) => r.est.totalPaise)
+  );
+
+  const slabMap = new Map<number, { gstPercent: number; taxablePaise: number; cgstPaise: number; sgstPaise: number; gstPaise: number }>();
+
+  const lines = staged.map(({ item, est }, idx) => {
+    const gstPct = Number(item.product.gstRate || 0);
+    const share = shares[idx] || 0;
+    const totalPaise = Math.max(0, est.totalPaise - share);
+    const taxablePaise = gstPct > 0 ? convertTaxBasisPaiseClient(totalPaise, gstPct, 'inclusive', 'exclusive') : totalPaise;
+    const gstPaise = totalPaise - taxablePaise;
+    const qty = Math.max(0, Number(item.quantity) || 0);
+    const finalUnitRatePaise =
+      qty > 0 ? divideBigIntHalfAway(BigInt(totalPaise) * 1_000_000n, BigInt(Math.round(qty * 1_000_000))) : est.unitRatePaise;
+    const totalDiscountPaise = est.productDiscountPaise + share;
+
+    const slab = slabMap.get(gstPct) || { gstPercent: gstPct, taxablePaise: 0, cgstPaise: 0, sgstPaise: 0, gstPaise: 0 };
+    const half = Math.floor(gstPaise / 2);
+    slab.taxablePaise += taxablePaise;
+    slab.gstPaise += gstPaise;
+    slab.cgstPaise += half;
+    slab.sgstPaise += gstPaise - half;
+    slabMap.set(gstPct, slab);
+
+    return {
+      productId: item.product._id,
+      ratePaise: est.ratePaise,
+      sellingTaxBasis: est.sellingTaxBasis,
+      originalTotalPaise: est.originalTotalPaise,
+      productDiscountPaise: est.productDiscountPaise,
+      allocatedBillDiscountPaise: share,
+      totalDiscountPaise,
+      finalUnitRatePaise,
+      taxablePaise,
+      gstPaise,
+      totalPaise,
+    };
+  });
+
+  const productDiscountTotalPaise = lines.reduce((s, l) => s + l.productDiscountPaise, 0);
+  const discountTotalPaise = productDiscountTotalPaise + overallDiscountPaise;
+  const taxablePaise = lines.reduce((s, l) => s + l.taxablePaise, 0);
+  const gstPaise = lines.reduce((s, l) => s + l.gstPaise, 0);
+  const totalPaise = lines.reduce((s, l) => s + l.totalPaise, 0);
+
+  return {
+    billingMode,
+    originalSubtotalPaise,
+    productDiscountTotalPaise,
+    overallDiscountPaise,
+    discountTotalPaise,
+    additionalDiscountPercent:
+      originalSubtotalPaise > 0 ? Math.round((discountTotalPaise / originalSubtotalPaise) * 10000) / 100 : 0,
+    taxablePaise,
+    gstPaise,
+    totalPaise,
+    lines,
+    gstSlabs: [...slabMap.values()].sort((a, b) => a.gstPercent - b.gstPercent),
+  };
 }
 
 export function generateIdempotencyKey(prefix = 'staff-bill'): string {
