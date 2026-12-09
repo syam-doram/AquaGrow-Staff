@@ -13,6 +13,7 @@ import {
   getLineSellingTaxBasis,
   getPackageAndUnitRatesPaise,
   getProductBillingStatus,
+  getWhatsAppDeliveryUiMeta,
   isValidStockUnit,
   previewLineEstimatePaise,
   validateLineItemInput,
@@ -446,4 +447,41 @@ test('Overall bill discount does not show discounts on individual product rows i
   assert.equal(mixedSummary.itemsSubtotalPaise, 190000);
   assert.equal(mixedSummary.billDiscountPaise, 5000);
   assert.equal(mixedSummary.itemsSubtotalPaise - mixedSummary.billDiscountPaise, 185000);
+});
+
+test('Staff WhatsApp delivery UI meta protects against duplicate sends and ambiguous timeout retries', () => {
+  const autoOff = getWhatsAppDeliveryUiMeta({ status: 'disabled_by_admin' });
+  assert.equal(autoOff.canSend, true);
+  assert.equal(autoOff.canRetry, false);
+  assert.equal(autoOff.isAmbiguousLocked, false);
+
+  const delivered = getWhatsAppDeliveryUiMeta({ status: 'delivered', logId: 'log-1', canRetrySafely: false });
+  assert.equal(delivered.label, 'Delivered');
+  assert.equal(delivered.canSend, false);
+  assert.equal(delivered.canRetry, false);
+  assert.equal(delivered.isTerminalDelivered, true);
+
+  const read = getWhatsAppDeliveryUiMeta({ status: 'read', logId: 'log-2' });
+  assert.equal(read.label, 'Read by Customer');
+  assert.equal(read.canSend, false);
+  assert.equal(read.canRetry, false);
+
+  const deterministicFail = getWhatsAppDeliveryUiMeta({
+    status: 'failed',
+    logId: 'log-3',
+    ambiguousFailure: false,
+    canRetrySafely: true,
+  });
+  assert.equal(deterministicFail.canRetry, true);
+  assert.equal(deterministicFail.canSend, true);
+
+  const ambiguous = getWhatsAppDeliveryUiMeta({
+    status: 'ambiguous_review_required',
+    logId: 'log-4',
+    ambiguousFailure: true,
+    canRetrySafely: false,
+  });
+  assert.equal(ambiguous.isAmbiguousLocked, true);
+  assert.equal(ambiguous.canSend, false);
+  assert.equal(ambiguous.canRetry, false);
 });

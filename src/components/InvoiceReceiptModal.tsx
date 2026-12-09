@@ -19,6 +19,7 @@ import {
   fmtIstDateTime,
   fmtPaise,
   fmtRs,
+  getWhatsAppDeliveryUiMeta,
 } from '../utils/billingHelpers';
 import { useStaffI18n } from '../i18n/staffLabels';
 
@@ -85,10 +86,25 @@ interface PrintContract {
 
 interface WhatsAppDeliveryState {
   configured?: boolean;
+  autoSendEnabled?: boolean;
   status?: string;
   failureReason?: string;
+  metaErrorCode?: string;
+  ambiguousFailure?: boolean;
+  canRetrySafely?: boolean;
+  pdfGenerated?: boolean;
+  duplicatePrevented?: boolean;
+  sentAt?: string;
+  deliveredAt?: string;
+  readAt?: string;
+  failedAt?: string;
   logId?: string;
   retryCount?: number;
+  statusTimeline?: Array<{
+    status: string;
+    timestamp?: string;
+    note?: string;
+  }>;
   retryHistory?: Array<{
     attemptAt?: string;
     status?: string;
@@ -122,6 +138,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
   const [shareText, setShareText] = useState('');
   const [waMeUrl, setWaMeUrl] = useState('');
   const [loading, setLoading] = useState(true);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [sendingWa, setSendingWa] = useState(false);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -140,8 +157,18 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
       if (hist?.latest) {
         setDelivery({
           configured: hist.configured,
+          autoSendEnabled: hist.autoSendEnabled,
           status: hist.latest.status,
           failureReason: hist.latest.failureReason,
+          metaErrorCode: hist.latest.metaErrorCode,
+          ambiguousFailure: Boolean(hist.latest.ambiguousFailure),
+          canRetrySafely: hist.latest.canRetrySafely,
+          pdfGenerated: hist.latest.pdfGenerated,
+          sentAt: hist.latest.sentAt,
+          deliveredAt: hist.latest.deliveredAt,
+          readAt: hist.latest.readAt,
+          failedAt: hist.latest.failedAt,
+          statusTimeline: hist.latest.statusTimeline || [],
           logId: hist.latest._id,
           retryCount: hist.latest.retryCount,
           retryHistory: hist.latest.retryHistory || [],
@@ -152,6 +179,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
         setDelivery((prev) => ({
           ...prev,
           configured: hist?.configured ?? prev?.configured,
+          autoSendEnabled: hist?.autoSendEnabled ?? prev?.autoSendEnabled,
           manualShareText: prepRes.data?.messageText || prev?.manualShareText,
           waMeUrl: prepRes.data?.waMeUrl || prev?.waMeUrl,
         }));
@@ -318,17 +346,24 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
     URL.revokeObjectURL(url);
   };
 
-  const handleDownloadPdfBlob = () => {
-    const html = buildPrintableHtml();
-    if (!html) return;
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${contract?.invoice?.invoiceNumber || invoiceId}-invoice.html`;
-    a.click();
-    URL.revokeObjectURL(url);
-    openPrintOrPdf(true);
+  const handleDownloadPdfBlob = async () => {
+    setDownloadingPdf(true);
+    try {
+      const response = await api.get<Blob>(`/shop/sales/${invoiceId}/pdf?download=1`, {
+        responseType: 'blob',
+      });
+      const blob = new Blob([response.data], { type: 'application/pdf' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${contract?.invoice?.invoiceNumber || invoiceId}.pdf`;
+      a.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      openPrintOrPdf(true);
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const handleSendWhatsApp = async (retry = false) => {
@@ -363,6 +398,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
 
   const inv = contract?.invoice;
   const modalReceiptSummary = inv ? computeReceiptDisplaySummary(inv, contract?.discountSummary) : null;
+  const waMeta = getWhatsAppDeliveryUiMeta(delivery);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm">
@@ -519,23 +555,25 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                 </button>
                 <button
                   type="button"
+                  disabled={downloadingPdf}
                   onClick={handleDownloadPdfBlob}
                   data-testid="download-pdf-btn"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 border border-blue-500/30 text-blue-300 text-xs font-semibold transition"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-blue-600/20 hover:bg-blue-600/30 disabled:opacity-60 border border-blue-500/30 text-blue-300 text-xs font-semibold transition"
                 >
-                  <Download size={14} /> {t('downloadPdf')}
+                  {downloadingPdf ? <Loader2 size={14} className="animate-spin" /> : <Download size={14} />} {t('downloadPdf')}
                 </button>
                 <button
                   type="button"
-                  disabled={sendingWa}
+                  disabled={sendingWa || !waMeta.canSend}
                   onClick={() => handleSendWhatsApp(false)}
                   data-testid="send-whatsapp-btn"
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-xs font-semibold transition"
+                  title={!waMeta.canSend ? `WhatsApp status is ${waMeta.label}; duplicate send prevented` : undefined}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-semibold transition"
                 >
                   {sendingWa ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} />}
                   {t('sendWhatsapp')}
                 </button>
-                {delivery?.logId && (
+                {waMeta.canRetry && (
                   <button
                     type="button"
                     disabled={sendingWa}
@@ -543,7 +581,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                     data-testid="retry-whatsapp-btn"
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-xs font-semibold transition"
                   >
-                    <RefreshCw size={13} /> {t('retryWhatsapp')} ({delivery.retryCount || 0})
+                    <RefreshCw size={13} /> {t('retryWhatsapp')} ({delivery?.retryCount || 0})
                   </button>
                 )}
               </div>
@@ -557,22 +595,42 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                   </span>
                   <span
                     data-testid="whatsapp-status-badge"
-                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${
-                      delivery?.status === 'sent' || delivery?.status === 'delivered'
-                        ? 'bg-emerald-500/20 text-emerald-300'
-                        : delivery?.status === 'failed'
-                          ? 'bg-amber-500/20 text-amber-300'
-                          : 'bg-zinc-700 text-zinc-300'
-                    }`}
+                    className={`px-2 py-0.5 rounded-full text-[11px] font-semibold ${waMeta.badgeClass}`}
                   >
-                    {delivery?.status || 'ready_manual'}
+                    {waMeta.label}
                   </span>
                 </div>
 
+                {waMeta.isAmbiguousLocked && (
+                  <p className="text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-1.5">
+                    Previous send outcome was uncertain (timeout/5xx). Automatic retry is locked to prevent duplicate invoice delivery — ask Admin to verify in WhatsApp Management.
+                  </p>
+                )}
+
                 {delivery?.failureReason && (
                   <p className="text-amber-300">
-                    Reason: {delivery.failureReason} (Completed sale remains valid &amp; unaffected)
+                    Reason: {delivery.failureReason}{delivery.metaErrorCode ? ` (Meta #${delivery.metaErrorCode})` : ''} (Completed sale remains valid &amp; unaffected)
                   </p>
+                )}
+
+                {(delivery?.sentAt || delivery?.deliveredAt || delivery?.readAt) && (
+                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-zinc-400">
+                    {delivery.sentAt && <span>Sent: {fmtIstDateTime(delivery.sentAt)}</span>}
+                    {delivery.deliveredAt && <span>Delivered: {fmtIstDateTime(delivery.deliveredAt)}</span>}
+                    {delivery.readAt && <span>Read: {fmtIstDateTime(delivery.readAt)}</span>}
+                  </div>
+                )}
+
+                {Array.isArray(delivery?.statusTimeline) && delivery.statusTimeline.length > 0 && (
+                  <div className="space-y-1 text-[11px] text-zinc-400">
+                    <p className="font-medium text-zinc-300">Status Timeline:</p>
+                    {delivery.statusTimeline.map((st, idx) => (
+                      <div key={idx} className="flex justify-between gap-2">
+                        <span>{st.status}{st.note ? ` · ${st.note}` : ''}</span>
+                        <span>{st.timestamp ? fmtIstDateTime(st.timestamp) : ''}</span>
+                      </div>
+                    ))}
+                  </div>
                 )}
 
                 {Array.isArray(delivery?.retryHistory) && delivery.retryHistory.length > 0 && (

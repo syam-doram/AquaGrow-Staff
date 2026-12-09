@@ -1058,3 +1058,64 @@ export function generateIdempotencyKey(prefix = 'staff-bill'): string {
   const rnd = Math.random().toString(36).slice(2, 10);
   return `${prefix}-${Date.now()}-${rnd}`;
 }
+
+export interface WhatsAppDeliveryUiMeta {
+  label: string;
+  badgeClass: string;
+  canSend: boolean;
+  canRetry: boolean;
+  isAmbiguousLocked: boolean;
+  isTerminalDelivered: boolean;
+}
+
+/** Classifies WhatsApp delivery status and duplicate/ambiguous retry locks for Staff UI. */
+export function getWhatsAppDeliveryUiMeta(
+  delivery?: {
+    status?: string;
+    logId?: string;
+    ambiguousFailure?: boolean;
+    canRetrySafely?: boolean;
+  } | null
+): WhatsAppDeliveryUiMeta {
+  const status = String(delivery?.status || 'ready_manual');
+  const isAmbiguousLocked = Boolean(
+    delivery?.ambiguousFailure ||
+      status === 'ambiguous_review_required' ||
+      delivery?.canRetrySafely === false
+  );
+  const isTerminalDelivered = status === 'sent' || status === 'delivered' || status === 'read';
+  const isInFlight = status === 'queued' || status === 'dispatching';
+
+  const statusMap: Record<string, { label: string; badgeClass: string }> = {
+    sent:                      { label: 'Sent to Meta',                 badgeClass: 'bg-blue-500/20 text-blue-300' },
+    delivered:                 { label: 'Delivered',                    badgeClass: 'bg-emerald-500/20 text-emerald-300' },
+    read:                      { label: 'Read by Customer',             badgeClass: 'bg-teal-500/20 text-teal-300' },
+    queued:                    { label: 'Queued',                       badgeClass: 'bg-zinc-600/40 text-zinc-200' },
+    dispatching:               { label: 'Sending PDF…',                 badgeClass: 'bg-sky-500/20 text-sky-300' },
+    failed:                    { label: 'Send Failed',                  badgeClass: 'bg-red-500/20 text-red-300' },
+    ambiguous_review_required: { label: 'Ambiguous — Review Required',  badgeClass: 'bg-amber-500/20 text-amber-300' },
+    disabled_by_admin:         { label: 'Auto-Send Disabled (Admin)',   badgeClass: 'bg-zinc-700 text-zinc-300' },
+    skipped_not_opted_in:      { label: 'Customer Not Opted In',        badgeClass: 'bg-zinc-700 text-zinc-300' },
+    skipped:                   { label: 'Skipped',                      badgeClass: 'bg-zinc-700 text-zinc-300' },
+    pending:                   { label: 'Pending',                      badgeClass: 'bg-zinc-700 text-zinc-300' },
+    ready_manual:              { label: 'Ready (Manual Fallback)',      badgeClass: 'bg-zinc-700 text-zinc-300' },
+  };
+  const matched = statusMap[status] || {
+    label: status,
+    badgeClass: 'bg-zinc-700 text-zinc-300',
+  };
+
+  return {
+    label: matched.label,
+    badgeClass: matched.badgeClass,
+    canSend: !isTerminalDelivered && !isInFlight && !isAmbiguousLocked,
+    canRetry:
+      Boolean(delivery?.logId) &&
+      !isTerminalDelivered &&
+      !isInFlight &&
+      !isAmbiguousLocked &&
+      (status === 'failed' || status === 'skipped' || status === 'pending'),
+    isAmbiguousLocked,
+    isTerminalDelivered,
+  };
+}
