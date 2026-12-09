@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api';
 import {
+  type ReceiptDisplaySummary,
   computeReceiptDisplaySummary,
   extractApiError,
   fmtIstDateTime,
@@ -397,7 +398,9 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
   };
 
   const inv = contract?.invoice;
-  const modalReceiptSummary = inv ? computeReceiptDisplaySummary(inv, contract?.discountSummary) : null;
+  const modalReceiptSummary: ReceiptDisplaySummary | null = inv
+    ? (contract as any)?.receiptSummary || computeReceiptDisplaySummary(inv, contract?.discountSummary)
+    : null;
   const waMeta = getWhatsAppDeliveryUiMeta(delivery);
 
   return (
@@ -477,32 +480,40 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                 <table className="w-full text-xs">
                   <thead className="bg-white/5 text-zinc-400">
                     <tr>
-                      <th className="text-left px-3 py-2">Product</th>
+                      <th className="text-left px-3 py-2">Product / Batch</th>
                       <th className="text-left px-3 py-2">HSN</th>
                       <th className="text-right px-3 py-2">Qty</th>
-                      <th className="text-right px-3 py-2">MRP</th>
-                      <th className="text-right px-3 py-2">Rate</th>
+                      <th className="text-right px-3 py-2">Approved Rate</th>
                       {modalReceiptSummary?.hasAnyProductDiscount && (
-                        <th className="text-right px-3 py-2">Disc</th>
+                        <th className="text-right px-3 py-2">Addl Disc</th>
                       )}
-                      <th className="text-right px-3 py-2">GST</th>
                       <th className="text-right px-3 py-2">Total</th>
                     </tr>
                   </thead>
                   <tbody>
                     {(modalReceiptSummary?.lines || []).map(({ item: it, productDiscPaise, displayTotalPaise }, i: number) => (
                       <tr key={i} className="border-t border-white/6 text-zinc-200">
-                        <td className="px-3 py-2 font-medium">{it.productName || it.productId?.name}</td>
+                        <td className="px-3 py-2 font-medium">
+                          <div>{it.productName || it.productId?.name}</div>
+                          {(it.productCode || it.batchNumber) && (
+                            <div className="text-[11px] text-zinc-400">
+                              {[it.productCode, it.batchNumber ? `Batch: ${it.batchNumber}` : ''].filter(Boolean).join(' · ')}
+                            </div>
+                          )}
+                        </td>
                         <td className="px-3 py-2 font-mono text-zinc-400">{it.hsnCode || it.productId?.hsnCode || '—'}</td>
                         <td className="px-3 py-2 text-right">{it.quantity} {it.unit}</td>
-                        <td className="px-3 py-2 text-right text-zinc-400">{it.mrpPerPackagePaise ? fmtPaise(it.mrpPerPackagePaise) : '—'}</td>
-                        <td className="px-3 py-2 text-right">{it.approvedRatePaise != null ? fmtPaise(it.approvedRatePaise) : it.unitPricePaise != null ? fmtPaise(it.unitPricePaise) : fmtRs(it.unitPrice)}</td>
+                        <td className="px-3 py-2 text-right">
+                          <div>{it.approvedRatePaise != null ? fmtPaise(it.approvedRatePaise) : it.unitPricePaise != null ? fmtPaise(it.unitPricePaise) : fmtRs(it.unitPrice)}</div>
+                          <div className="text-[10px] text-zinc-400">
+                            {it.gstPercent ?? 0}% {it.sellingTaxBasis === 'exclusive' || it.gstInclusive === false ? 'Excl. GST' : 'Incl. GST'}
+                          </div>
+                        </td>
                         {modalReceiptSummary?.hasAnyProductDiscount && (
                           <td className="px-3 py-2 text-right text-amber-300">
                             {productDiscPaise > 0 ? `-${fmtPaise(productDiscPaise)}` : '—'}
                           </td>
                         )}
-                        <td className="px-3 py-2 text-right">{it.gstPercent ?? 0}%</td>
                         <td className="px-3 py-2 text-right font-semibold text-emerald-400">
                           {fmtPaise(displayTotalPaise)}
                         </td>
