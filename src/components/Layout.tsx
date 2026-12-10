@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useAuth, canStock, canBill, canClose, isManager } from '../context/AuthContext';
 import {
   LayoutDashboard, PackagePlus, Package,
-  CreditCard, ClipboardCheck, Sprout, FileText, LogOut,
+  CreditCard, ClipboardCheck, Sprout, FileText, LogOut, UserCheck,
   Fish, Menu, X, ChevronRight, Users, ReceiptText, IndianRupee, Banknote, Languages,
 } from 'lucide-react';
 import { StaffLabelKey, useStaffI18n } from '../i18n/staffLabels';
@@ -26,6 +26,7 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/credit',         labelKey: 'navCreditCollection', icon: IndianRupee,     show: canBill },
   { path: '/payments',       labelKey: 'navPayments',         icon: CreditCard,      show: canBill },
   { path: '/farmers',        labelKey: 'navFarmers',          icon: Users,           show: () => true },
+  { path: '/buyers',         labelKey: 'navBuyers',           icon: UserCheck,       show: () => true },
   { path: '/day-close',      labelKey: 'navDayClose',         icon: ClipboardCheck,  show: canClose },
   { path: '/harvest-draft',  labelKey: 'navHarvestDraft',     icon: Sprout,          show: isManager },
   { path: '/statement',      labelKey: 'navStatement',        icon: FileText,        show: isManager },

@@ -16,6 +16,7 @@ const LABELS = {
     navCreditCollection: 'Credit Collection',
     navPayments: 'Payments',
     navFarmers: 'Farmer Register',
+    navBuyers: 'Buyers',
     navDayClose: 'Day Close',
     navHarvestDraft: 'Harvest Draft',
     navStatement: 'Statement',
@@ -98,6 +99,9 @@ const LABELS = {
     taxInvoiceLabel: 'TAX INVOICE',
     billOfSupplyLabel: 'BILL OF SUPPLY',
     retailInvoiceLabel: 'RETAIL INVOICE',
+    buyersDirectoryTitle: 'Buyers Directory',
+    buyersDirectorySub: 'Permitted operational contact details of registered buyers. Commission & bank details remain confidential.',
+    buyersConfidentialNotice: 'Financial confidentiality active: bank details, commission rates, and payment terms are restricted to Admin Finance roles.',
   },
   te: {
     brandName: 'కాకతీయ ఆక్వా నీడ్స్',
@@ -112,6 +116,7 @@ const LABELS = {
     navCreditCollection: 'అప్పు వసూలు',
     navPayments: 'చెల్లింపులు',
     navFarmers: 'రైతు నమోదు',
+    navBuyers: 'కొనుగోలుదారులు',
     navDayClose: 'డే క్లోజ్',
     navHarvestDraft: 'హార్వెస్ట్ డ్రాఫ్ట్',
     navStatement: 'స్టేట్‌మెంట్',
@@ -194,6 +199,9 @@ const LABELS = {
     taxInvoiceLabel: 'ట్యాక్స్ ఇన్‌వాయిస్',
     billOfSupplyLabel: 'బిల్ ఆఫ్ సప్లై',
     retailInvoiceLabel: 'రిటైల్ ఇన్‌వాయిస్',
+    buyersDirectoryTitle: 'కొనుగోలుదారుల జాబితా',
+    buyersDirectorySub: 'నమోదైన కొనుగోలుదారుల సంప్రదింపు వివరాలు (రహస్య బ్యాంకు & కమిషన్ వివరాలు దాచబడ్డాయి).',
+    buyersConfidentialNotice: 'గోప్యత రక్షణ: కమిషన్ శాతాలు మరియు బ్యాంకు ఖాతా వివరాలు అడ్మిన్ ఫైనాన్స్ పాత్రలకు మాత్రమే కనిపిస్తాయి.',
   },
 } as const;
 
