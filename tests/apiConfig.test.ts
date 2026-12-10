@@ -49,3 +49,17 @@ test('Staff source code contains no silent aquagrow.onrender.com URL or /api/ Do
     assert.equal(/api\.(get|post|put|delete)\s*\(\s*['"`]\/api\//.test(text), false, `Unexpected /api/ call in ${file}`);
   }
 });
+
+test('Staff HarvestDraft keeps pond optional and Buyers page redacts financial fields', async () => {
+  const harvestDraft = await fs.readFile(path.join(rootDir, 'src', 'pages', 'HarvestDraft.tsx'), 'utf8');
+  assert.equal(/Pond ID is required/i.test(harvestDraft), false, 'Staff HarvestDraft must not require Pond ID');
+  assert.ok(harvestDraft.includes('Parcel Harvest'));
+  assert.ok(harvestDraft.includes('Final Harvest'));
+
+  const buyersPage = await fs.readFile(path.join(rootDir, 'src', 'pages', 'Buyers.tsx'), 'utf8');
+  assert.equal(
+    /defaultCommissionPercent|bankDetails|ifscCode|accountNumber/.test(buyersPage),
+    false,
+    'Staff Buyers page must never reference confidential commission or bank fields'
+  );
+});

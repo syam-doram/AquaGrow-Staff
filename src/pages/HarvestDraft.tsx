@@ -8,11 +8,31 @@ interface Farmer {
   phoneNumber?: string;
 }
 
+interface CultureOption {
+  _id: string;
+  cultureId: string;
+  cropType?: string;
+  status: string;
+}
+
+interface BuyerOption {
+  _id: string;
+  buyerCode: string;
+  buyerName: string;
+  companyName?: string;
+  mobileNumber: string;
+  location?: string;
+}
+
 interface SubmittedDraft {
   _id: string;
   farmerId: string;
   farmerName?: string;
-  pondId: string;
+  cultureId?: string;
+  pondId?: string;
+  settlementType?: 'partial' | 'final';
+  buyerCodeSnapshot?: string;
+  buyerName?: string;
   weightKg: number;
   date: string;
   notes?: string;
@@ -28,7 +48,12 @@ const HarvestDraft: React.FC = () => {
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Form fields
+  // Culture, Buyer & Form fields (pondId is strictly optional)
+  const [cultures, setCultures] = useState<CultureOption[]>([]);
+  const [cultureId, setCultureId] = useState('');
+  const [buyers, setBuyers] = useState<BuyerOption[]>([]);
+  const [buyerId, setBuyerId] = useState('');
+  const [settlementType, setSettlementType] = useState<'partial' | 'final'>('partial');
   const [pondId, setPondId] = useState('');
   const [weightKg, setWeightKg] = useState('');
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
@@ -49,6 +74,33 @@ const HarvestDraft: React.FC = () => {
     document.addEventListener('mousedown', handler);
     return () => document.removeEventListener('mousedown', handler);
   }, []);
+
+  // Load active registered buyers (permitted operational fields only)
+  useEffect(() => {
+    api
+      .get('/shop/buyers', { params: { isActive: 'true', limit: 200 } })
+      .then((res) => {
+        const list = Array.isArray(res.data?.items) ? res.data.items : Array.isArray(res.data) ? res.data : [];
+        setBuyers(list);
+      })
+      .catch(() => setBuyers([]));
+  }, []);
+
+  // Load eligible culture cycles when farmer changes
+  useEffect(() => {
+    if (!selectedFarmer?._id) {
+      setCultures([]);
+      setCultureId('');
+      return;
+    }
+    api
+      .get('/shop/cultures', { params: { farmerId: selectedFarmer._id, status: 'active', limit: 100 } })
+      .then((res) => {
+        const list = Array.isArray(res.data?.items) ? res.data.items : Array.isArray(res.data) ? res.data : [];
+        setCultures(list);
+      })
+      .catch(() => setCultures([]));
+  }, [selectedFarmer]);
 
   // Debounced farmer search
   useEffect(() => {
@@ -83,7 +135,6 @@ const HarvestDraft: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedFarmer) { setError('Select a farmer from the search list'); return; }
-    if (!pondId.trim())  { setError('Pond ID is required'); return; }
     if (!weightKg || Number(weightKg) <= 0) { setError('Enter a valid weight in kg'); return; }
 
     setError(null);
@@ -92,7 +143,10 @@ const HarvestDraft: React.FC = () => {
       const { data } = await api.post<SubmittedDraft>('/harvests', {
         farmerId:   selectedFarmer._id,
         farmerName: selectedFarmer.name,
-        pondId:     pondId.trim(),
+        ...(cultureId ? { cultureId } : {}),
+        ...(buyerId ? { buyerId } : {}),
+        settlementType,
+        ...(pondId.trim() ? { pondId: pondId.trim() } : {}),
         weightKg:   Number(weightKg),
         date,
         notes: notes.trim(),
@@ -109,6 +163,9 @@ const HarvestDraft: React.FC = () => {
   const reset = () => {
     setSubmitted(null);
     clearFarmer();
+    setCultureId('');
+    setBuyerId('');
+    setSettlementType('partial');
     setPondId('');
     setWeightKg('');
     setDate(new Date().toISOString().slice(0, 10));
@@ -136,7 +193,11 @@ const HarvestDraft: React.FC = () => {
           </div>
           <div className="text-xs text-emerald-300 space-y-0.5">
             <p><span className="text-zinc-500">Farmer:</span> {submitted.farmerName ?? submitted.farmerId}</p>
-            <p><span className="text-zinc-500">Pond:</span> {submitted.pondId}</p>
+            <p><span className="text-zinc-500">Harvest Type:</span> {submitted.settlementType === 'final' ? 'Final Harvest' : 'Parcel Harvest'}</p>
+            {submitted.buyerName && (
+              <p><span className="text-zinc-500">Buyer:</span> {submitted.buyerCodeSnapshot ? `${submitted.buyerCodeSnapshot} — ` : ''}{submitted.buyerName}</p>
+            )}
+            {submitted.pondId && <p><span className="text-zinc-500">Pond Ref:</span> {submitted.pondId}</p>}
             <p><span className="text-zinc-500">Weight:</span> {submitted.weightKg} kg</p>
             <p><span className="text-zinc-500">Date:</span> {new Date(submitted.date).toLocaleDateString('en-IN')}</p>
             <p><span className="text-zinc-500">Status:</span> {submitted.status}</p>
@@ -214,13 +275,63 @@ const HarvestDraft: React.FC = () => {
             )}
           </div>
 
-          {/* Pond ID */}
+          {/* Culture Cycle & Harvest Type */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Culture Cycle</label>
+              <select
+                value={cultureId}
+                onChange={(e) => setCultureId(e.target.value)}
+                disabled={!selectedFarmer}
+                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-lime-500/60 transition disabled:opacity-50"
+              >
+                <option value="">{selectedFarmer ? 'Select active cycle (if applicable)' : 'Select farmer first'}</option>
+                {cultures.map((c) => (
+                  <option key={c._id} value={c._id}>
+                    {c.cultureId} {c.cropType ? `— ${c.cropType}` : ''} ({c.status})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Harvest Type *</label>
+              <select
+                value={settlementType}
+                onChange={(e) => setSettlementType(e.target.value === 'final' ? 'final' : 'partial')}
+                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-lime-500/60 transition"
+              >
+                <option value="partial">Parcel Harvest</option>
+                <option value="final">Final Harvest</option>
+              </select>
+            </div>
+          </div>
+
+          {/* Registered Buyer (Active only, zero commission/bank exposed) */}
+          {buyers.length > 0 && (
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Registered Buyer (Optional)</label>
+              <select
+                value={buyerId}
+                onChange={(e) => setBuyerId(e.target.value)}
+                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-lime-500/60 transition"
+              >
+                <option value="">Select active registered buyer (optional)</option>
+                {buyers.map((b) => (
+                  <option key={b._id} value={b._id}>
+                    {b.buyerCode} — {b.buyerName}{b.location ? ` (${b.location})` : ''} · {b.mobileNumber}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          {/* Pond Reference (Optional — not mandatory for Shop ERP) */}
           <div>
-            <label className="block text-xs font-medium text-zinc-400 mb-1.5">Pond ID *</label>
+            <label className="block text-xs font-medium text-zinc-400 mb-1.5">Pond Reference (Optional)</label>
             <input
               value={pondId}
               onChange={e => setPondId(e.target.value)}
-              placeholder="e.g. P1, Pond-3"
+              placeholder="Optional pond label (e.g. P1)"
               className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-600 outline-none focus:border-lime-500/60 transition"
             />
           </div>
