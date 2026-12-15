@@ -18,7 +18,8 @@ interface Culture {
   farmerId: string;
   startDate: string;
   endDate?: string;
-  status: "active" | "closed";
+  actualCompletionDate?: string;
+  status: "active" | "completed" | "closed" | "cancelled";
   notes?: string;
 }
 
@@ -61,7 +62,7 @@ const StatusBadge: React.FC<{ status: string }> = ({ status }) =>
     </span>
   ) : (
     <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-zinc-700/60 text-zinc-400 border border-zinc-600/40">
-      Closed
+      {status === "completed" ? "Completed" : status === "cancelled" ? "Cancelled" : "Closed"}
     </span>
   );
 
@@ -555,9 +556,6 @@ const CultureCycle: React.FC = () => {
                 <button onClick={() => openDetail(activeCulture)} className="flex items-center gap-2 px-4 py-2 rounded-xl border border-white/10 text-zinc-300 hover:text-white text-sm transition">
                   <Eye size={14} /> View Sales
                 </button>
-                <button onClick={() => openClose(activeCulture)} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-red-700/70 hover:bg-red-600/80 text-white text-sm font-medium transition">
-                  Close Culture
-                </button>
               </div>
             </div>
           ) : (
@@ -606,7 +604,7 @@ const CultureCycle: React.FC = () => {
                   <tr key={c._id} className="hover:bg-white/3 transition">
                     <td className="py-3 font-mono text-xs text-emerald-400">#{c.cultureId || c._id.slice(-6).toUpperCase()}</td>
                     <td className="py-3 text-zinc-300 text-xs">{fmtDate(c.startDate)}</td>
-                    <td className="py-3 text-zinc-400 text-xs">{fmtDate(c.endDate)}</td>
+                    <td className="py-3 text-zinc-400 text-xs">{fmtDate(c.actualCompletionDate || c.endDate)}</td>
                     <td className="py-3"><StatusBadge status={c.status} /></td>
                     <td className="py-3 text-zinc-500 text-xs max-w-[180px] truncate">{c.notes || "—"}</td>
                     <td className="py-3">
@@ -614,11 +612,6 @@ const CultureCycle: React.FC = () => {
                         <button onClick={() => openDetail(c)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg border border-white/10 text-zinc-400 hover:text-white text-xs transition">
                           <Eye size={12} /> View
                         </button>
-                        {c.status === "active" && (
-                          <button onClick={() => openClose(c)} className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-red-700/50 hover:bg-red-600/70 text-red-300 text-xs transition">
-                            Close
-                          </button>
-                        )}
                       </div>
                     </td>
                   </tr>
