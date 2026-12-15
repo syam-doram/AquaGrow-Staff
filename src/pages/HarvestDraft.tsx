@@ -31,8 +31,14 @@ interface SubmittedDraft {
   cultureId?: string;
   pondId?: string;
   settlementType?: 'partial' | 'final';
+  harvestArrangementType?: 'KAKATIYA_ARRANGED' | 'FARMER_ARRANGED';
+  paymentArrangement?: 'FULL_VIA_KAKATIYA' | 'CREDIT_RECOVERY_ONLY' | 'DIRECT_TO_FARMER';
   buyerCodeSnapshot?: string;
   buyerName?: string;
+  externalBuyerName?: string;
+  externalBuyerMobile?: string;
+  externalBuyerCompany?: string;
+  externalBuyerLocation?: string;
   weightKg: number;
   date: string;
   notes?: string;
@@ -48,11 +54,18 @@ const HarvestDraft: React.FC = () => {
   const [showDropdown, setShowDropdown] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  // Culture, Buyer & Form fields (pondId is strictly optional)
+  // Culture, Arrangement, Conditional Buyer & Form fields (pondId strictly optional)
   const [cultures, setCultures] = useState<CultureOption[]>([]);
   const [cultureId, setCultureId] = useState('');
   const [buyers, setBuyers] = useState<BuyerOption[]>([]);
+  const [harvestArrangementType, setHarvestArrangementType] = useState<'KAKATIYA_ARRANGED' | 'FARMER_ARRANGED'>('KAKATIYA_ARRANGED');
+  const [farmerBuyerMode, setFarmerBuyerMode] = useState<'external' | 'registered'>('external');
   const [buyerId, setBuyerId] = useState('');
+  const [externalBuyerName, setExternalBuyerName] = useState('');
+  const [externalBuyerMobile, setExternalBuyerMobile] = useState('');
+  const [externalBuyerCompany, setExternalBuyerCompany] = useState('');
+  const [externalBuyerLocation, setExternalBuyerLocation] = useState('');
+  const [paymentArrangement, setPaymentArrangement] = useState<'FULL_VIA_KAKATIYA' | 'CREDIT_RECOVERY_ONLY' | 'DIRECT_TO_FARMER'>('FULL_VIA_KAKATIYA');
   const [settlementType, setSettlementType] = useState<'partial' | 'final'>('partial');
   const [pondId, setPondId] = useState('');
   const [weightKg, setWeightKg] = useState('');
@@ -136,6 +149,15 @@ const HarvestDraft: React.FC = () => {
     e.preventDefault();
     if (!selectedFarmer) { setError('Select a farmer from the search list'); return; }
     if (!weightKg || Number(weightKg) <= 0) { setError('Enter a valid weight in kg'); return; }
+    const useRegistered = harvestArrangementType === 'KAKATIYA_ARRANGED' || farmerBuyerMode === 'registered';
+    if (harvestArrangementType === 'KAKATIYA_ARRANGED' && !buyerId) {
+      setError('Select an active registered buyer for Kakatiya-arranged harvest (or switch to Farmer Arranged)');
+      return;
+    }
+    if (harvestArrangementType === 'FARMER_ARRANGED' && !useRegistered && !externalBuyerName.trim()) {
+      setError('Enter the external buyer name or choose a registered buyer');
+      return;
+    }
 
     setError(null);
     setSubmitting(true);
@@ -144,7 +166,17 @@ const HarvestDraft: React.FC = () => {
         farmerId:   selectedFarmer._id,
         farmerName: selectedFarmer.name,
         ...(cultureId ? { cultureId } : {}),
-        ...(buyerId ? { buyerId } : {}),
+        harvestArrangementType,
+        paymentArrangement,
+        ...(useRegistered && buyerId ? { buyerId } : {}),
+        ...(!useRegistered && externalBuyerName.trim()
+          ? {
+              externalBuyerName: externalBuyerName.trim(),
+              ...(externalBuyerMobile.trim() ? { externalBuyerMobile: externalBuyerMobile.trim() } : {}),
+              ...(externalBuyerCompany.trim() ? { externalBuyerCompany: externalBuyerCompany.trim() } : {}),
+              ...(externalBuyerLocation.trim() ? { externalBuyerLocation: externalBuyerLocation.trim() } : {}),
+            }
+          : {}),
         settlementType,
         ...(pondId.trim() ? { pondId: pondId.trim() } : {}),
         weightKg:   Number(weightKg),
@@ -164,7 +196,14 @@ const HarvestDraft: React.FC = () => {
     setSubmitted(null);
     clearFarmer();
     setCultureId('');
+    setHarvestArrangementType('KAKATIYA_ARRANGED');
+    setFarmerBuyerMode('external');
     setBuyerId('');
+    setExternalBuyerName('');
+    setExternalBuyerMobile('');
+    setExternalBuyerCompany('');
+    setExternalBuyerLocation('');
+    setPaymentArrangement('FULL_VIA_KAKATIYA');
     setSettlementType('partial');
     setPondId('');
     setWeightKg('');
@@ -194,8 +233,11 @@ const HarvestDraft: React.FC = () => {
           <div className="text-xs text-emerald-300 space-y-0.5">
             <p><span className="text-zinc-500">Farmer:</span> {submitted.farmerName ?? submitted.farmerId}</p>
             <p><span className="text-zinc-500">Harvest Type:</span> {submitted.settlementType === 'final' ? 'Final Harvest' : 'Parcel Harvest'}</p>
-            {submitted.buyerName && (
-              <p><span className="text-zinc-500">Buyer:</span> {submitted.buyerCodeSnapshot ? `${submitted.buyerCodeSnapshot} — ` : ''}{submitted.buyerName}</p>
+            {submitted.harvestArrangementType && (
+              <p><span className="text-zinc-500">Arrangement:</span> {submitted.harvestArrangementType === 'FARMER_ARRANGED' ? 'Farmer Arranged' : 'Kakatiya Arranged'}</p>
+            )}
+            {(submitted.buyerName || submitted.externalBuyerName) && (
+              <p><span className="text-zinc-500">Buyer:</span> {submitted.buyerCodeSnapshot ? `${submitted.buyerCodeSnapshot} — ` : ''}{submitted.buyerName || submitted.externalBuyerName}</p>
             )}
             {submitted.pondId && <p><span className="text-zinc-500">Pond Ref:</span> {submitted.pondId}</p>}
             <p><span className="text-zinc-500">Weight:</span> {submitted.weightKg} kg</p>
@@ -306,22 +348,115 @@ const HarvestDraft: React.FC = () => {
             </div>
           </div>
 
-          {/* Registered Buyer (Active only, zero commission/bank exposed) */}
-          {buyers.length > 0 && (
+          {/* Arrangement Type & Payment Mode */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Registered Buyer (Optional)</label>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Harvest Arrangement *</label>
+              <select
+                value={harvestArrangementType}
+                onChange={(e) => {
+                  const next = e.target.value === 'FARMER_ARRANGED' ? 'FARMER_ARRANGED' : 'KAKATIYA_ARRANGED';
+                  setHarvestArrangementType(next);
+                  setPaymentArrangement(next === 'FARMER_ARRANGED' ? 'CREDIT_RECOVERY_ONLY' : 'FULL_VIA_KAKATIYA');
+                }}
+                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-lime-500/60 transition"
+              >
+                <option value="KAKATIYA_ARRANGED">Kakatiya Arranged (Registered Buyer)</option>
+                <option value="FARMER_ARRANGED">Farmer Arranged (External or Registered)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Payment Arrangement</label>
+              <select
+                value={paymentArrangement}
+                onChange={(e) => setPaymentArrangement(e.target.value as any)}
+                className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-lime-500/60 transition"
+              >
+                <option value="FULL_VIA_KAKATIYA">Full via Kakatiya</option>
+                <option value="CREDIT_RECOVERY_ONLY">Credit Recovery Only</option>
+                <option value="DIRECT_TO_FARMER">Direct to Farmer</option>
+              </select>
+            </div>
+          </div>
+
+          {harvestArrangementType === 'FARMER_ARRANGED' && (
+            <div className="flex flex-wrap gap-4 text-xs text-zinc-300">
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="radio"
+                  name="staffBuyerMode"
+                  checked={farmerBuyerMode === 'external'}
+                  onChange={() => { setFarmerBuyerMode('external'); setBuyerId(''); }}
+                />
+                External Buyer (Snapshot only)
+              </label>
+              <label className="flex items-center gap-1.5 cursor-pointer">
+                <input
+                  type="radio"
+                  name="staffBuyerMode"
+                  checked={farmerBuyerMode === 'registered'}
+                  onChange={() => setFarmerBuyerMode('registered')}
+                />
+                Registered Buyer
+              </label>
+            </div>
+          )}
+
+          {/* Conditional Buyer Input (Active Buyers or External Snapshot, zero commission/bank exposed) */}
+          {harvestArrangementType === 'KAKATIYA_ARRANGED' || farmerBuyerMode === 'registered' ? (
+            <div>
+              <label className="block text-xs font-medium text-zinc-400 mb-1.5">Registered Buyer *</label>
               <select
                 value={buyerId}
                 onChange={(e) => setBuyerId(e.target.value)}
                 className="w-full bg-zinc-900 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-lime-500/60 transition"
               >
-                <option value="">Select active registered buyer (optional)</option>
+                <option value="">Select active registered buyer ({buyers.length} available)</option>
                 {buyers.map((b) => (
                   <option key={b._id} value={b._id}>
                     {b.buyerCode} — {b.buyerName}{b.location ? ` (${b.location})` : ''} · {b.mobileNumber}
                   </option>
                 ))}
               </select>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3 rounded-xl bg-white/5 border border-white/10">
+              <div>
+                <label className="block text-xs font-medium text-zinc-400 mb-1">External Buyer Name *</label>
+                <input
+                  value={externalBuyerName}
+                  onChange={(e) => setExternalBuyerName(e.target.value)}
+                  placeholder="Buyer / Trader Name"
+                  className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-600 outline-none focus:border-lime-500/60"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-400 mb-1">External Buyer Mobile</label>
+                <input
+                  value={externalBuyerMobile}
+                  onChange={(e) => setExternalBuyerMobile(e.target.value)}
+                  placeholder="10-digit mobile"
+                  className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-600 outline-none focus:border-lime-500/60"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-400 mb-1">Company (Optional)</label>
+                <input
+                  value={externalBuyerCompany}
+                  onChange={(e) => setExternalBuyerCompany(e.target.value)}
+                  placeholder="Optional company"
+                  className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-600 outline-none focus:border-lime-500/60"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-400 mb-1">Location (Optional)</label>
+                <input
+                  value={externalBuyerLocation}
+                  onChange={(e) => setExternalBuyerLocation(e.target.value)}
+                  placeholder="Village / Town"
+                  className="w-full bg-white/5 border border-white/10 rounded-lg px-3 py-2 text-sm text-white placeholder-zinc-600 outline-none focus:border-lime-500/60"
+                />
+              </div>
             </div>
           )}
 
