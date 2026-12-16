@@ -64,16 +64,19 @@ test('Staff HarvestDraft keeps pond optional and Buyers page redacts financial f
   );
 });
 
-test('Staff Harvest Management uses two-stage /harvests/operations APIs and never accesses commission or bank fields', async () => {
+test('Staff Harvest Management supports multi-buyer/vehicle allocations and never accesses commission or bank fields', async () => {
   const harvestPage = await fs.readFile(path.join(rootDir, 'src', 'pages', 'HarvestDraft.tsx'), 'utf8');
   assert.ok(harvestPage.includes('/harvests/operations'), 'Must call canonical /harvests/operations endpoints');
   assert.ok(harvestPage.includes('/start'), 'Must support starting operational harvests');
   assert.ok(harvestPage.includes('/progress'), 'Must support saving intermediate progress');
   assert.ok(harvestPage.includes('/submit'), 'Must support submitting harvests for manager review');
   assert.ok(harvestPage.includes('CORRECTION_REQUIRED'), 'Must surface returned correction status');
+  assert.ok(harvestPage.includes('buyerAllocations'), 'Must support multi-buyer allocations');
+  assert.ok(harvestPage.includes('vehicleAllocations'), 'Must support multi-vehicle batch allocations');
+  assert.ok(harvestPage.includes('weight-reconciliation-banner'), 'Must show live weight reconciliation status');
   assert.equal(
-    /defaultCommissionPercent|appliedCommissionPercent|commissionPaise|bankDetails|ifscCode|accountNumber/.test(harvestPage),
+    /defaultCommissionPercent|appliedCommissionPercent|commissionPaise|combinedBuyerObligation|kakatiyaEarnings|bankDetails|ifscCode|accountNumber/.test(harvestPage),
     false,
-    'Staff Harvest Management must never access confidential buyer commission or bank fields'
+    'Staff Harvest Management must never access confidential buyer commission, earnings or bank fields'
   );
 });

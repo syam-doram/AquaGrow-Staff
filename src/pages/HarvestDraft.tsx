@@ -61,17 +61,69 @@ interface BuyerOption {
 }
 
 interface CountRowDraft {
+  lineId: string;
   countPerKg: string;
+  grossWeightKg?: string;
+  tareWeightKg?: string;
+  netWeightKg?: string;
+  rejectedWeightKg?: string;
   acceptedWeightKg: string;
   ratePerKg: string;
   notes?: string;
+  showWeightDetails?: boolean;
+}
+
+interface BuyerAllocationDraft {
+  allocationId: string;
+  harvestArrangementType: 'KAKATIYA_ARRANGED' | 'FARMER_ARRANGED';
+  buyerMode: 'registered' | 'external';
+  buyerId: string;
+  externalBuyerName: string;
+  externalBuyerMobile: string;
+  externalBuyerCompany: string;
+  externalBuyerLocation: string;
+  paymentArrangement: 'FULL_VIA_KAKATIYA' | 'CREDIT_RECOVERY_ONLY' | 'DIRECT_TO_FARMER';
+  countLines: CountRowDraft[];
+  notes?: string;
+}
+
+interface SharedSplitDraft {
+  party: 'KAKATIYA' | 'FARMER' | 'BUYER';
+  percent: string;
+  buyerAllocationId?: string;
+}
+
+interface VehicleBuyerMapDraft {
+  allocationId: string;
+  countLineIds: string[];
+  allocatedWeightKg: string;
+}
+
+interface VehicleAllocationDraft {
+  vehicleAllocationId: string;
+  vehicleNumber: string;
+  driverName: string;
+  driverPhone: string;
+  transporterName: string;
+  vehicleOwnership: 'OWN' | 'HIRED';
+  loadingLocation: string;
+  deliveryDestination: string;
+  dispatchTime: string;
+  deliveryTime: string;
+  freightCharges: string;
+  expenseResponsibleParty: 'KAKATIYA' | 'FARMER' | 'BUYER' | 'SHARED';
+  sharedAllocations: SharedSplitDraft[];
+  buyerAllocations: VehicleBuyerMapDraft[];
 }
 
 interface ExpenseRowDraft {
+  scope: 'HARVEST' | 'BUYER' | 'VEHICLE';
+  scopeId?: string;
   category: string;
   description: string;
   amount: string;
   responsibleParty: 'KAKATIYA' | 'FARMER' | 'BUYER' | 'SHARED';
+  sharedAllocations: SharedSplitDraft[];
   notes?: string;
 }
 
@@ -81,6 +133,53 @@ interface DocRowDraft {
   referenceNumber: string;
   fileUrl: string;
   notes?: string;
+}
+
+function emptyCountRow(allocId: string, idx: number): CountRowDraft {
+  return {
+    lineId: `${allocId}-CL-${String(idx + 1).padStart(2, '0')}`,
+    countPerKg: '',
+    acceptedWeightKg: '',
+    ratePerKg: '',
+  };
+}
+
+function emptyBuyerAlloc(idx: number, arr: 'KAKATIYA_ARRANGED' | 'FARMER_ARRANGED' = 'KAKATIYA_ARRANGED'): BuyerAllocationDraft {
+  const allocationId = `BAL-${String(idx + 1).padStart(2, '0')}`;
+  return {
+    allocationId,
+    harvestArrangementType: arr,
+    buyerMode: arr === 'KAKATIYA_ARRANGED' ? 'registered' : 'external',
+    buyerId: '',
+    externalBuyerName: '',
+    externalBuyerMobile: '',
+    externalBuyerCompany: '',
+    externalBuyerLocation: '',
+    paymentArrangement: arr === 'KAKATIYA_ARRANGED' ? 'FULL_VIA_KAKATIYA' : 'DIRECT_TO_FARMER',
+    countLines: [emptyCountRow(allocationId, 0)],
+  };
+}
+
+function emptyVehicleAlloc(idx: number, loadingLoc = ''): VehicleAllocationDraft {
+  return {
+    vehicleAllocationId: `VEH-${String(idx + 1).padStart(2, '0')}`,
+    vehicleNumber: '',
+    driverName: '',
+    driverPhone: '',
+    transporterName: '',
+    vehicleOwnership: 'HIRED',
+    loadingLocation: loadingLoc,
+    deliveryDestination: '',
+    dispatchTime: '',
+    deliveryTime: '',
+    freightCharges: '',
+    expenseResponsibleParty: 'KAKATIYA',
+    sharedAllocations: [
+      { party: 'KAKATIYA', percent: '50' },
+      { party: 'BUYER', percent: '50' },
+    ],
+    buyerAllocations: [],
+  };
 }
 
 function fmtDateDMY(val?: string | Date): string {
@@ -216,24 +315,14 @@ const HarvestDraft: React.FC = () => {
   const [opSaving, setOpSaving] = useState(false);
   const [opError, setOpError] = useState<string | null>(null);
 
-  // Stage 2 editable fields
+  // Stage 2 editable multi-buyer & multi-vehicle fields
   const [opArrangement, setOpArrangement] = useState<'KAKATIYA_ARRANGED' | 'FARMER_ARRANGED'>('KAKATIYA_ARRANGED');
-  const [opBuyerMode, setOpBuyerMode] = useState<'registered' | 'external'>('registered');
-  const [opBuyerId, setOpBuyerId] = useState('');
-  const [opExtName, setOpExtName] = useState('');
-  const [opExtMobile, setOpExtMobile] = useState('');
-  const [opExtCompany, setOpExtCompany] = useState('');
-  const [opExtLocation, setOpExtLocation] = useState('');
   const [opActualDate, setOpActualDate] = useState(toInputDate());
   const [opCompletedAt, setOpCompletedAt] = useState(toInputDateTimeLocal());
   const [opLocation, setOpLocation] = useState('');
-  const [opVehicleNo, setOpVehicleNo] = useState('');
-  const [opDriverName, setOpDriverName] = useState('');
-  const [opDriverPhone, setOpDriverPhone] = useState('');
-  const [opTransporter, setOpTransporter] = useState('');
-  const [opDestination, setOpDestination] = useState('');
   const [opCompletionNotes, setOpCompletionNotes] = useState('');
-  const [countLines, setCountLines] = useState<CountRowDraft[]>([{ countPerKg: '', acceptedWeightKg: '', ratePerKg: '' }]);
+  const [buyerAllocs, setBuyerAllocs] = useState<BuyerAllocationDraft[]>([emptyBuyerAlloc(0)]);
+  const [vehicleAllocs, setVehicleAllocs] = useState<VehicleAllocationDraft[]>([emptyVehicleAlloc(0)]);
   const [expenses, setExpenses] = useState<ExpenseRowDraft[]>([]);
   const [docs, setDocs] = useState<DocRowDraft[]>([]);
 
@@ -417,62 +506,166 @@ const HarvestDraft: React.FC = () => {
     setOpError(null);
     const arr = h.harvestArrangementType === 'FARMER_ARRANGED' ? 'FARMER_ARRANGED' : 'KAKATIYA_ARRANGED';
     setOpArrangement(arr);
-    const bId = h.buyerId?._id ? String(h.buyerId._id) : h.buyerId ? String(h.buyerId) : '';
-    if (bId) {
-      setOpBuyerMode('registered');
-      setOpBuyerId(bId);
-      setOpExtName('');
-      setOpExtMobile('');
-      setOpExtCompany('');
-      setOpExtLocation('');
-    } else {
-      setOpBuyerMode(arr === 'KAKATIYA_ARRANGED' ? 'registered' : 'external');
-      setOpBuyerId('');
-      setOpExtName(h.externalBuyerName || h.buyerName || '');
-      setOpExtMobile(h.externalBuyerMobile || h.buyerPhone || '');
-      setOpExtCompany(h.externalBuyerCompany || h.buyerCompanyNameSnapshot || '');
-      setOpExtLocation(h.externalBuyerLocation || h.buyerLocationSnapshot || '');
-    }
     setOpActualDate(toInputDate(h.actualHarvestDate || h.plannedHarvestDate || h.date));
     setOpCompletedAt(toInputDateTimeLocal(h.completedAt));
     setOpLocation(h.harvestLocation || '');
-    setOpVehicleNo(h.vehicleDetails?.vehicleNumber || '');
-    setOpDriverName(h.vehicleDetails?.driverName || '');
-    setOpDriverPhone(h.vehicleDetails?.driverPhone || '');
-    setOpTransporter(h.vehicleDetails?.transporterName || '');
-    setOpDestination(h.vehicleDetails?.deliveryDestination || '');
     setOpCompletionNotes(h.completionNotes || '');
 
-    if (Array.isArray(h.countLines) && h.countLines.length > 0) {
-      setCountLines(
-        h.countLines.map((cl: any) => ({
-          countPerKg: String(cl.countPerKg ?? ''),
-          acceptedWeightKg: String(cl.acceptedWeightKg ?? ''),
-          ratePerKg: String(cl.ratePerKgPaise != null ? Number(cl.ratePerKgPaise) / 100 : cl.ratePerKg ?? ''),
-          notes: cl.notes || '',
-        }))
+    if (Array.isArray(h.buyerAllocations) && h.buyerAllocations.length > 0) {
+      setBuyerAllocs(
+        h.buyerAllocations.map((a: any, aIdx: number) => {
+          const allocId = a.allocationId || `BAL-${String(aIdx + 1).padStart(2, '0')}`;
+          const bId = a.buyerId?._id ? String(a.buyerId._id) : a.buyerId ? String(a.buyerId) : '';
+          const aArr = a.harvestArrangementType === 'FARMER_ARRANGED' ? 'FARMER_ARRANGED' : 'KAKATIYA_ARRANGED';
+          const lines =
+            Array.isArray(a.countLines) && a.countLines.length > 0
+              ? a.countLines.map((cl: any, cIdx: number) => ({
+                  lineId: cl.lineId || `${allocId}-CL-${String(cIdx + 1).padStart(2, '0')}`,
+                  countPerKg: String(cl.countPerKg ?? ''),
+                  grossWeightKg: cl.grossWeightKg != null ? String(cl.grossWeightKg) : '',
+                  tareWeightKg: cl.tareWeightKg != null ? String(cl.tareWeightKg) : '',
+                  netWeightKg: cl.netWeightKg != null ? String(cl.netWeightKg) : '',
+                  rejectedWeightKg: cl.rejectedWeightKg != null && Number(cl.rejectedWeightKg) > 0 ? String(cl.rejectedWeightKg) : '',
+                  acceptedWeightKg: String(cl.acceptedWeightKg ?? ''),
+                  ratePerKg: String(cl.ratePerKgPaise != null ? Number(cl.ratePerKgPaise) / 100 : cl.ratePerKg ?? ''),
+                  notes: cl.notes || '',
+                  showWeightDetails: cl.grossWeightKg != null || Number(cl.rejectedWeightKg || 0) > 0,
+                }))
+              : [emptyCountRow(allocId, 0)];
+          return {
+            allocationId: allocId,
+            harvestArrangementType: aArr,
+            buyerMode: bId ? 'registered' : aArr === 'KAKATIYA_ARRANGED' ? 'registered' : 'external',
+            buyerId: bId,
+            externalBuyerName: a.externalBuyerName || (!bId ? a.buyerName || '' : ''),
+            externalBuyerMobile: a.externalBuyerMobile || (!bId ? a.buyerPhone || '' : ''),
+            externalBuyerCompany: a.externalBuyerCompany || (!bId ? a.buyerCompanyNameSnapshot || '' : ''),
+            externalBuyerLocation: a.externalBuyerLocation || (!bId ? a.buyerLocationSnapshot || '' : ''),
+            paymentArrangement: a.paymentArrangement || (aArr === 'KAKATIYA_ARRANGED' ? 'FULL_VIA_KAKATIYA' : 'DIRECT_TO_FARMER'),
+            countLines: lines,
+            notes: a.notes || '',
+          };
+        })
       );
     } else {
+      const bId = h.buyerId?._id ? String(h.buyerId._id) : h.buyerId ? String(h.buyerId) : '';
       const hasActualWt = Number(h.actualWeightKg ?? 0) > 0;
       const isPreWeighment = ['CREATED', 'IN_PROGRESS'].includes(String(h.operationalStatus || '')) && !hasActualWt;
       const wt = isPreWeighment ? 0 : Number(h.actualWeightKg ?? h.acceptedWeightKg ?? h.weightKg ?? 0);
-      const rt = h.confirmedRatePerKgPaise != null ? Number(h.confirmedRatePerKgPaise) / 100 : h.ratePerKgPaise != null ? Number(h.ratePerKgPaise) / 100 : 0;
-      setCountLines([
+      const rt =
+        h.confirmedRatePerKgPaise != null
+          ? Number(h.confirmedRatePerKgPaise) / 100
+          : h.ratePerKgPaise != null
+            ? Number(h.ratePerKgPaise) / 100
+            : 0;
+      const fallbackLines: CountRowDraft[] =
+        Array.isArray(h.countLines) && h.countLines.length > 0
+          ? h.countLines.map((cl: any, cIdx: number) => ({
+              lineId: cl.lineId || `BAL-01-CL-${String(cIdx + 1).padStart(2, '0')}`,
+              countPerKg: String(cl.countPerKg ?? ''),
+              grossWeightKg: cl.grossWeightKg != null ? String(cl.grossWeightKg) : '',
+              tareWeightKg: cl.tareWeightKg != null ? String(cl.tareWeightKg) : '',
+              netWeightKg: cl.netWeightKg != null ? String(cl.netWeightKg) : '',
+              rejectedWeightKg: cl.rejectedWeightKg != null && Number(cl.rejectedWeightKg) > 0 ? String(cl.rejectedWeightKg) : '',
+              acceptedWeightKg: String(cl.acceptedWeightKg ?? ''),
+              ratePerKg: String(cl.ratePerKgPaise != null ? Number(cl.ratePerKgPaise) / 100 : cl.ratePerKg ?? ''),
+              notes: cl.notes || '',
+              showWeightDetails: cl.grossWeightKg != null || Number(cl.rejectedWeightKg || 0) > 0,
+            }))
+          : [
+              {
+                lineId: 'BAL-01-CL-01',
+                countPerKg: h.countPerKg != null ? String(h.countPerKg) : '',
+                acceptedWeightKg: wt > 0 ? String(wt) : '',
+                ratePerKg: rt > 0 ? String(rt) : '',
+              },
+            ];
+      setBuyerAllocs([
         {
-          countPerKg: h.countPerKg != null ? String(h.countPerKg) : '',
-          acceptedWeightKg: wt > 0 ? String(wt) : '',
-          ratePerKg: rt > 0 ? String(rt) : '',
+          allocationId: 'BAL-01',
+          harvestArrangementType: arr,
+          buyerMode: bId ? 'registered' : arr === 'KAKATIYA_ARRANGED' ? 'registered' : 'external',
+          buyerId: bId,
+          externalBuyerName: !bId ? h.externalBuyerName || h.buyerName || '' : '',
+          externalBuyerMobile: !bId ? h.externalBuyerMobile || h.buyerPhone || '' : '',
+          externalBuyerCompany: !bId ? h.externalBuyerCompany || h.buyerCompanyNameSnapshot || '' : '',
+          externalBuyerLocation: !bId ? h.externalBuyerLocation || h.buyerLocationSnapshot || '' : '',
+          paymentArrangement: h.paymentArrangement || (arr === 'KAKATIYA_ARRANGED' ? 'FULL_VIA_KAKATIYA' : 'DIRECT_TO_FARMER'),
+          countLines: fallbackLines,
         },
       ]);
+    }
+
+    if (Array.isArray(h.vehicleAllocations) && h.vehicleAllocations.length > 0) {
+      setVehicleAllocs(
+        h.vehicleAllocations.map((v: any, vIdx: number) => ({
+          vehicleAllocationId: v.vehicleAllocationId || `VEH-${String(vIdx + 1).padStart(2, '0')}`,
+          vehicleNumber: v.vehicleNumber || '',
+          driverName: v.driverName || '',
+          driverPhone: v.driverPhone || '',
+          transporterName: v.transporterName || '',
+          vehicleOwnership: v.vehicleOwnership === 'OWN' ? 'OWN' : 'HIRED',
+          loadingLocation: v.loadingLocation || h.harvestLocation || '',
+          deliveryDestination: v.deliveryDestination || '',
+          dispatchTime: v.dispatchTime ? toInputDateTimeLocal(v.dispatchTime) : '',
+          deliveryTime: v.deliveryTime ? toInputDateTimeLocal(v.deliveryTime) : '',
+          freightCharges: v.freightChargesPaise != null ? String(Number(v.freightChargesPaise) / 100) : String(v.freightCharges ?? ''),
+          expenseResponsibleParty: v.expenseResponsibleParty || 'KAKATIYA',
+          sharedAllocations:
+            Array.isArray(v.sharedAllocations) && v.sharedAllocations.length > 0
+              ? v.sharedAllocations.map((s: any) => ({
+                  party: s.party || 'KAKATIYA',
+                  percent: String(s.percent ?? ''),
+                  buyerAllocationId: s.buyerAllocationId || '',
+                }))
+              : [
+                  { party: 'KAKATIYA', percent: '50' },
+                  { party: 'BUYER', percent: '50' },
+                ],
+          buyerAllocations: Array.isArray(v.buyerAllocations)
+            ? v.buyerAllocations.map((vb: any) => ({
+                allocationId: vb.allocationId || 'BAL-01',
+                countLineIds: Array.isArray(vb.countLineIds) ? vb.countLineIds : [],
+                allocatedWeightKg: String(vb.allocatedWeightKg ?? ''),
+              }))
+            : [],
+        }))
+      );
+    } else if (h.vehicleDetails?.vehicleNumber) {
+      setVehicleAllocs([
+        {
+          ...emptyVehicleAlloc(0, h.harvestLocation || ''),
+          vehicleNumber: h.vehicleDetails.vehicleNumber || '',
+          driverName: h.vehicleDetails.driverName || '',
+          driverPhone: h.vehicleDetails.driverPhone || '',
+          transporterName: h.vehicleDetails.transporterName || '',
+          deliveryDestination: h.vehicleDetails.deliveryDestination || '',
+        },
+      ]);
+    } else {
+      setVehicleAllocs([emptyVehicleAlloc(0, h.harvestLocation || '')]);
     }
 
     setExpenses(
       Array.isArray(h.operationalExpenses)
         ? h.operationalExpenses.map((ex: any) => ({
+            scope: ex.scope || 'HARVEST',
+            scopeId: ex.scopeId || '',
             category: ex.category || 'other',
             description: ex.description || '',
             amount: String(ex.amountPaise != null ? Number(ex.amountPaise) / 100 : ex.amount ?? 0),
             responsibleParty: ex.responsibleParty || 'KAKATIYA',
+            sharedAllocations:
+              Array.isArray(ex.sharedAllocations) && ex.sharedAllocations.length > 0
+                ? ex.sharedAllocations.map((s: any) => ({
+                    party: s.party || 'KAKATIYA',
+                    percent: String(s.percent ?? ''),
+                    buyerAllocationId: s.buyerAllocationId || '',
+                  }))
+                : [
+                    { party: 'KAKATIYA', percent: '50' },
+                    { party: 'FARMER', percent: '50' },
+                  ],
             notes: ex.notes || '',
           }))
         : []
@@ -513,49 +706,105 @@ const HarvestDraft: React.FC = () => {
   };
 
   const buildProgressPayload = (requireComplete = false) => {
-    const validRows = countLines
-      .filter((r) =>
-        requireComplete
-          ? Number(r.countPerKg) > 0 || Number(r.acceptedWeightKg) > 0
-          : Number(r.countPerKg) > 0 && Number(r.acceptedWeightKg) > 0
-      )
-      .map((r) => ({
-        countPerKg: Number(r.countPerKg || 0),
-        acceptedWeightKg: Number(r.acceptedWeightKg || 0),
-        ratePerKg: Number(r.ratePerKg || 0),
-        ...(r.notes?.trim() ? { notes: r.notes.trim() } : {}),
+    const normalizedBuyerAllocs = buyerAllocs.map((alloc) => {
+      const validLines = alloc.countLines
+        .filter((r) =>
+          requireComplete
+            ? Number(r.countPerKg) > 0 || Number(r.acceptedWeightKg) > 0 || Number(r.netWeightKg) > 0
+            : Number(r.countPerKg) > 0 && (Number(r.acceptedWeightKg) > 0 || Number(r.netWeightKg) > 0)
+        )
+        .map((r) => ({
+          lineId: r.lineId,
+          countPerKg: Number(r.countPerKg || 0),
+          ...(r.grossWeightKg !== undefined && r.grossWeightKg !== '' ? { grossWeightKg: Number(r.grossWeightKg) } : {}),
+          ...(r.tareWeightKg !== undefined && r.tareWeightKg !== '' ? { tareWeightKg: Number(r.tareWeightKg) } : {}),
+          ...(r.netWeightKg !== undefined && r.netWeightKg !== '' ? { netWeightKg: Number(r.netWeightKg) } : {}),
+          ...(r.rejectedWeightKg !== undefined && r.rejectedWeightKg !== '' ? { rejectedWeightKg: Number(r.rejectedWeightKg) } : {}),
+          acceptedWeightKg: Number(r.acceptedWeightKg || 0),
+          ratePerKg: Number(r.ratePerKg || 0),
+          ...(r.notes?.trim() ? { notes: r.notes.trim() } : {}),
+        }));
+      const useReg = alloc.harvestArrangementType === 'KAKATIYA_ARRANGED' || alloc.buyerMode === 'registered';
+      return {
+        allocationId: alloc.allocationId,
+        harvestArrangementType: alloc.harvestArrangementType,
+        ...(useReg
+          ? { buyerId: alloc.buyerId || undefined }
+          : {
+              buyerId: null,
+              externalBuyerName: alloc.externalBuyerName.trim(),
+              externalBuyerMobile: alloc.externalBuyerMobile.trim(),
+              externalBuyerCompany: alloc.externalBuyerCompany.trim(),
+              externalBuyerLocation: alloc.externalBuyerLocation.trim(),
+            }),
+        paymentArrangement: alloc.paymentArrangement,
+        countLines: validLines,
+        ...(alloc.notes?.trim() ? { notes: alloc.notes.trim() } : {}),
+      };
+    });
+
+    const validVehicles = vehicleAllocs
+      .filter((v) => v.vehicleNumber.trim() || v.driverName.trim() || v.buyerAllocations.some((b) => Number(b.allocatedWeightKg) > 0))
+      .map((v) => ({
+        vehicleAllocationId: v.vehicleAllocationId,
+        vehicleNumber: v.vehicleNumber.trim().toUpperCase(),
+        driverName: v.driverName.trim(),
+        driverPhone: v.driverPhone.trim(),
+        transporterName: v.transporterName.trim(),
+        vehicleOwnership: v.vehicleOwnership,
+        loadingLocation: (v.loadingLocation || opLocation).trim(),
+        deliveryDestination: v.deliveryDestination.trim(),
+        ...(v.dispatchTime ? { dispatchTime: new Date(v.dispatchTime).toISOString() } : {}),
+        ...(v.deliveryTime ? { deliveryTime: new Date(v.deliveryTime).toISOString() } : {}),
+        freightCharges: Number(v.freightCharges || 0),
+        expenseResponsibleParty: v.expenseResponsibleParty,
+        ...(v.expenseResponsibleParty === 'SHARED' && Number(v.freightCharges || 0) > 0
+          ? {
+              sharedAllocations: v.sharedAllocations
+                .filter((s) => Number(s.percent || 0) > 0)
+                .map((s) => ({
+                  party: s.party,
+                  percent: Number(s.percent),
+                  ...(s.party === 'BUYER' && s.buyerAllocationId ? { buyerAllocationId: s.buyerAllocationId } : {}),
+                })),
+            }
+          : {}),
+        buyerAllocations: v.buyerAllocations
+          .filter((vb) => vb.allocationId && (Number(vb.allocatedWeightKg || 0) > 0 || vb.countLineIds.length > 0))
+          .map((vb) => ({
+            allocationId: vb.allocationId,
+            countLineIds: vb.countLineIds,
+            allocatedWeightKg: Number(vb.allocatedWeightKg || 0),
+          })),
       }));
 
-    const useReg = opArrangement === 'KAKATIYA_ARRANGED' || opBuyerMode === 'registered';
     return {
-      harvestArrangementType: opArrangement,
-      ...(useReg
-        ? { buyerId: opBuyerId || undefined }
-        : {
-            buyerId: null,
-            externalBuyerName: opExtName.trim(),
-            externalBuyerMobile: opExtMobile.trim(),
-            externalBuyerCompany: opExtCompany.trim(),
-            externalBuyerLocation: opExtLocation.trim(),
-          }),
+      harvestArrangementType: buyerAllocs[0]?.harvestArrangementType || opArrangement,
       actualHarvestDate: opActualDate,
       completedAt: opCompletedAt ? new Date(opCompletedAt).toISOString() : undefined,
       harvestLocation: opLocation.trim(),
-      countLines: validRows,
-      vehicleDetails: {
-        vehicleNumber: opVehicleNo.trim().toUpperCase(),
-        driverName: opDriverName.trim(),
-        driverPhone: opDriverPhone.trim(),
-        transporterName: opTransporter.trim(),
-        deliveryDestination: opDestination.trim(),
-      },
+      buyerAllocations: normalizedBuyerAllocs,
+      vehicleAllocations: validVehicles,
       operationalExpenses: expenses
         .filter((e) => e.description.trim() || Number(e.amount) > 0)
         .map((e) => ({
+          scope: e.scope,
+          ...(e.scope !== 'HARVEST' && e.scopeId ? { scopeId: e.scopeId } : {}),
           category: e.category,
           description: e.description.trim() || 'Operational Expense',
           amount: Number(e.amount || 0),
           responsibleParty: e.responsibleParty,
+          ...(e.responsibleParty === 'SHARED'
+            ? {
+                sharedAllocations: e.sharedAllocations
+                  .filter((s) => Number(s.percent || 0) > 0)
+                  .map((s) => ({
+                    party: s.party,
+                    percent: Number(s.percent),
+                    ...(s.party === 'BUYER' && s.buyerAllocationId ? { buyerAllocationId: s.buyerAllocationId } : {}),
+                  })),
+              }
+            : {}),
           ...(e.notes?.trim() ? { notes: e.notes.trim() } : {}),
         })),
       supportingDocuments: docs
@@ -696,18 +945,30 @@ const HarvestDraft: React.FC = () => {
     }
   };
 
-  const previewTotals = countLines.reduce(
-    (acc, row) => {
-      const wt = Math.max(0, Number(row.acceptedWeightKg || 0));
-      const rateP = Math.round(Math.max(0, Number(row.ratePerKg || 0)) * 100);
-      const lineP = Math.round(wt * rateP);
-      acc.weight += wt;
-      acc.paise += lineP;
+  const previewTotals = buyerAllocs.reduce(
+    (acc, alloc) => {
+      for (const row of alloc.countLines) {
+        const wt = Math.max(0, Number(row.acceptedWeightKg || 0));
+        const rateP = Math.round(Math.max(0, Number(row.ratePerKg || 0)) * 100);
+        const lineP = Math.round(wt * rateP);
+        acc.weight = Math.round((acc.weight + wt) * 1000) / 1000;
+        acc.paise += lineP;
+      }
       return acc;
     },
     { weight: 0, paise: 0 }
   );
-  const previewExpTotal = expenses.reduce((s, e) => s + Math.max(0, Number(e.amount || 0)), 0);
+  const previewVehicleAllocatedKg = vehicleAllocs.reduce(
+    (sum, v) =>
+      Math.round(
+        (sum + v.buyerAllocations.reduce((s2, vb) => s2 + Math.max(0, Number(vb.allocatedWeightKg || 0)), 0)) * 1000
+      ) / 1000,
+    0
+  );
+  const previewUnallocatedKg = Math.round((previewTotals.weight - previewVehicleAllocatedKg) * 1000) / 1000;
+  const previewExpTotal =
+    expenses.reduce((s, e) => s + Math.max(0, Number(e.amount || 0)), 0) +
+    vehicleAllocs.reduce((s, v) => s + Math.max(0, Number(v.freightCharges || 0)), 0);
 
   const TABS: Array<{ key: StatusTab; label: string; count: number }> = [
     { key: 'upcoming', label: t('upcomingHarvests'), count: kpis.upcoming ?? 0 },
@@ -985,7 +1246,14 @@ const HarvestDraft: React.FC = () => {
                       </td>
                       <td className="p-3">
                         <p className="text-zinc-200">{h.harvestLocation || '—'}</p>
-                        <p className="text-[11px] text-zinc-400">{buyerName || (h.harvestArrangementType === 'FARMER_ARRANGED' ? 'Farmer Arranged' : 'Kakatiya Arranged')}</p>
+                        <p className="text-[11px] text-zinc-400">
+                          {Array.isArray(h.buyerAllocations) && h.buyerAllocations.length > 1
+                            ? `${h.buyerAllocations.length} Buyers (${h.buyerAllocations.map((b: any) => b.buyerName || b.externalBuyerName).filter(Boolean).slice(0, 2).join(', ')})`
+                            : buyerName || (h.harvestArrangementType === 'FARMER_ARRANGED' ? 'Farmer Arranged' : 'Kakatiya Arranged')}
+                        </p>
+                        {Array.isArray(h.vehicleAllocations) && h.vehicleAllocations.length > 0 && (
+                          <p className="text-[10px] text-sky-400">{h.vehicleAllocations.length} Vehicle(s)</p>
+                        )}
                       </td>
                       <td className="p-3 text-zinc-300">{h.assignedStaffName || 'Unassigned'}</td>
                       <td className="p-3 text-right whitespace-nowrap">
@@ -1309,9 +1577,9 @@ const HarvestDraft: React.FC = () => {
                   )}
                 </div>
 
-                {/* Operational Details & Count-Wise Completion Form */}
+                {/* Operational Details, Multi-Buyer Count-Wise Pricing & Multi-Vehicle Allocations */}
                 <fieldset disabled={!activeEditable} className="space-y-4 text-xs disabled:opacity-75">
-                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-zinc-400 mb-1">Actual Harvest Date</label>
                       <input type="date" value={opActualDate} onChange={(e) => setOpActualDate(e.target.value)} className="w-full bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-2 text-white" />
@@ -1324,140 +1592,530 @@ const HarvestDraft: React.FC = () => {
                       <label className="block text-zinc-400 mb-1">Harvest Location</label>
                       <input value={opLocation} onChange={(e) => setOpLocation(e.target.value)} className="w-full bg-white/5 border border-white/10 rounded-lg px-2.5 py-2 text-white" />
                     </div>
-                    <div>
-                      <label className="block text-zinc-400 mb-1">Arrangement</label>
-                      <select
-                        value={opArrangement}
-                        onChange={(e) => {
-                          const val = e.target.value as 'KAKATIYA_ARRANGED' | 'FARMER_ARRANGED';
-                          setOpArrangement(val);
-                          setOpBuyerMode(val === 'KAKATIYA_ARRANGED' ? 'registered' : 'external');
-                        }}
-                        className="w-full bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-2 text-white"
-                      >
-                        <option value="KAKATIYA_ARRANGED">Kakatiya Arranged</option>
-                        <option value="FARMER_ARRANGED">Farmer Arranged</option>
-                      </select>
-                    </div>
                   </div>
 
-                  {/* Buyer Section (Commission NEVER exposed to Staff) */}
-                  <div className="p-3 rounded-xl bg-white/4 border border-white/10 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-semibold text-zinc-200">Buyer Details</span>
-                      {opArrangement === 'FARMER_ARRANGED' && (
-                        <div className="flex gap-1.5">
-                          <button type="button" onClick={() => setOpBuyerMode('external')} className={`px-2 py-1 rounded text-[11px] ${opBuyerMode === 'external' ? 'bg-amber-600 text-white' : 'bg-white/5 text-zinc-400'}`}>External Buyer</button>
-                          <button type="button" onClick={() => setOpBuyerMode('registered')} className={`px-2 py-1 rounded text-[11px] ${opBuyerMode === 'registered' ? 'bg-emerald-600 text-white' : 'bg-white/5 text-zinc-400'}`}>Registered Buyer</button>
-                        </div>
-                      )}
-                    </div>
-                    {opBuyerMode === 'registered' ? (
-                      <select value={opBuyerId} onChange={(e) => setOpBuyerId(e.target.value)} className="w-full bg-zinc-950 border border-white/10 rounded-lg px-3 py-2 text-white">
-                        <option value="">-- Select Registered Buyer --</option>
-                        {buyers.map((b) => <option key={b._id} value={b._id}>{b.buyerCode} — {b.buyerName} ({b.location || b.mobileNumber})</option>)}
-                      </select>
-                    ) : (
-                      <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                        <input value={opExtName} onChange={(e) => setOpExtName(e.target.value)} placeholder="External Buyer Name *" className="bg-white/5 border border-white/10 rounded-lg px-2.5 py-2 text-white" />
-                        <input value={opExtMobile} onChange={(e) => setOpExtMobile(e.target.value)} placeholder="Mobile" className="bg-white/5 border border-white/10 rounded-lg px-2.5 py-2 text-white" />
-                        <input value={opExtCompany} onChange={(e) => setOpExtCompany(e.target.value)} placeholder="Company" className="bg-white/5 border border-white/10 rounded-lg px-2.5 py-2 text-white" />
-                        <input value={opExtLocation} onChange={(e) => setOpExtLocation(e.target.value)} placeholder="Location" className="bg-white/5 border border-white/10 rounded-lg px-2.5 py-2 text-white" />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Multiple Count-Wise Weight & Rate Rows */}
-                  <div className="p-3 rounded-xl bg-white/4 border border-white/10 space-y-2.5">
-                    <div className="flex items-center justify-between">
-                      <span className="font-bold text-white">Count-Wise Accepted Weights &amp; Confirmed Rates</span>
+                  {/* Multi-Buyer Allocations & Per-Buyer Count-Wise Pricing (Zero Confidential Commission Exposure) */}
+                  <div className="space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-white flex items-center gap-1.5">
+                        <User size={14} className="text-emerald-400" /> Buyer Allocations &amp; Count-Wise Pricing ({buyerAllocs.length} {buyerAllocs.length === 1 ? 'Buyer' : 'Buyers'})
+                      </span>
                       {activeEditable && (
                         <button
                           type="button"
-                          data-testid="add-count-row-btn"
-                          onClick={() => setCountLines((rows) => [...rows, { countPerKg: '', acceptedWeightKg: '', ratePerKg: '' }])}
-                          className="px-2.5 py-1 rounded-lg bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 font-semibold inline-flex items-center gap-1"
+                          data-testid="add-buyer-allocation-btn"
+                          onClick={() => setBuyerAllocs((prev) => [...prev, emptyBuyerAlloc(prev.length)])}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600/25 border border-emerald-500/40 text-emerald-300 font-bold inline-flex items-center gap-1"
                         >
-                          <Plus size={12} /> Add Count Row
+                          <Plus size={12} /> Add Buyer
                         </button>
                       )}
                     </div>
-                    <div className="space-y-2">
-                      {countLines.map((row, idx) => {
-                        const rowVal = Math.round(Number(row.acceptedWeightKg || 0) * Math.round(Number(row.ratePerKg || 0) * 100));
-                        return (
-                          <div key={idx} className="grid grid-cols-12 gap-2 items-center">
-                            <div className="col-span-3">
-                              <input
-                                type="number"
-                                step="any"
-                                min="0.1"
-                                placeholder="Count / kg"
-                                data-testid={`count-row-count-${idx}`}
-                                value={row.countPerKg}
-                                onChange={(e) => setCountLines((ls) => ls.map((x, i) => (i === idx ? { ...x, countPerKg: e.target.value } : x)))}
-                                className="w-full bg-zinc-950 border border-white/10 rounded-lg px-2 py-1.5 text-white"
-                              />
+
+                    {buyerAllocs.map((alloc, aIdx) => {
+                      const buyerSubtotal = alloc.countLines.reduce(
+                        (acc, r) => {
+                          const wt = Math.max(0, Number(r.acceptedWeightKg || 0));
+                          const lineP = Math.round(wt * Math.round(Math.max(0, Number(r.ratePerKg || 0)) * 100));
+                          acc.wt = Math.round((acc.wt + wt) * 1000) / 1000;
+                          acc.paise += lineP;
+                          return acc;
+                        },
+                        { wt: 0, paise: 0 }
+                      );
+
+                      const updateAlloc = (patch: Partial<BuyerAllocationDraft>) =>
+                        setBuyerAllocs((prev) => prev.map((x, i) => (i === aIdx ? { ...x, ...patch } : x)));
+
+                      const updateCountRow = (cIdx: number, updater: (cur: CountRowDraft) => CountRowDraft) =>
+                        setBuyerAllocs((prev) =>
+                          prev.map((x, i) =>
+                            i === aIdx ? { ...x, countLines: x.countLines.map((cl, j) => (j === cIdx ? updater(cl) : cl)) } : x
+                          )
+                        );
+
+                      return (
+                        <div key={alloc.allocationId} data-testid={`buyer-alloc-card-${aIdx}`} className="p-3.5 rounded-xl bg-white/4 border border-white/15 space-y-3">
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                                {alloc.allocationId}
+                              </span>
+                              <span className="font-bold text-white">Buyer #{aIdx + 1}</span>
                             </div>
-                            <div className="col-span-3">
-                              <input
-                                type="number"
-                                step="any"
-                                min="0.01"
-                                placeholder="Weight (kg)"
-                                data-testid={`count-row-weight-${idx}`}
-                                value={row.acceptedWeightKg}
-                                onChange={(e) => setCountLines((ls) => ls.map((x, i) => (i === idx ? { ...x, acceptedWeightKg: e.target.value } : x)))}
-                                className="w-full bg-zinc-950 border border-white/10 rounded-lg px-2 py-1.5 text-white"
-                              />
-                            </div>
-                            <div className="col-span-3">
-                              <input
-                                type="number"
-                                step="0.01"
-                                min="0"
-                                placeholder="Rate / kg (₹)"
-                                data-testid={`count-row-rate-${idx}`}
-                                value={row.ratePerKg}
-                                onChange={(e) => setCountLines((ls) => ls.map((x, i) => (i === idx ? { ...x, ratePerKg: e.target.value } : x)))}
-                                className="w-full bg-zinc-950 border border-white/10 rounded-lg px-2 py-1.5 text-white"
-                              />
-                            </div>
-                            <div className="col-span-2 text-right font-mono text-emerald-300 font-semibold">
-                              {fmtINRFromPaise(rowVal)}
-                            </div>
-                            <div className="col-span-1 text-right">
-                              {activeEditable && countLines.length > 1 && (
-                                <button type="button" onClick={() => setCountLines((ls) => ls.filter((_, i) => i !== idx))} className="text-zinc-500 hover:text-rose-400">
-                                  <Trash2 size={14} />
+                            <div className="flex items-center gap-3 text-[11px]">
+                              <span className="text-zinc-300 font-semibold">{buyerSubtotal.wt.toLocaleString('en-IN')} kg · <strong className="text-lime-400">{fmtINRFromPaise(buyerSubtotal.paise)}</strong></span>
+                              {activeEditable && buyerAllocs.length > 1 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setBuyerAllocs((prev) => prev.filter((_, i) => i !== aIdx))}
+                                  className="text-rose-400 hover:text-rose-300 font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Trash2 size={12} /> Remove Buyer
                                 </button>
                               )}
                             </div>
                           </div>
-                        );
-                      })}
-                    </div>
-                    <div className="flex flex-wrap justify-between items-center pt-2 border-t border-white/10 text-xs">
-                      <span className="text-zinc-400">Preview (Authoritative gross value is computed on server):</span>
-                      <div className="flex gap-4 font-bold text-white">
-                        <span>Total Weight: {previewTotals.weight.toLocaleString('en-IN')} kg</span>
-                        <span className="text-lime-400">Gross Value: {fmtINRFromPaise(previewTotals.paise)}</span>
-                      </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                            <div>
+                              <label className="block text-[11px] text-zinc-400 mb-1">Arranged By</label>
+                              <select
+                                data-testid={`buyer-alloc-arrangement-${aIdx}`}
+                                value={alloc.harvestArrangementType}
+                                onChange={(e) => {
+                                  const val = e.target.value as 'KAKATIYA_ARRANGED' | 'FARMER_ARRANGED';
+                                  updateAlloc({
+                                    harvestArrangementType: val,
+                                    buyerMode: val === 'KAKATIYA_ARRANGED' ? 'registered' : alloc.buyerMode,
+                                    paymentArrangement: val === 'KAKATIYA_ARRANGED' ? 'FULL_VIA_KAKATIYA' : 'DIRECT_TO_FARMER',
+                                  });
+                                }}
+                                className="w-full bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-2 text-white"
+                              >
+                                <option value="KAKATIYA_ARRANGED">Kakatiya Arranged</option>
+                                <option value="FARMER_ARRANGED">Farmer Arranged</option>
+                              </select>
+                            </div>
+                            <div>
+                              <label className="block text-[11px] text-zinc-400 mb-1">Payment Arrangement</label>
+                              <select
+                                data-testid={`buyer-alloc-payment-${aIdx}`}
+                                value={alloc.paymentArrangement}
+                                onChange={(e) => updateAlloc({ paymentArrangement: e.target.value as any })}
+                                className="w-full bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-2 text-white"
+                              >
+                                <option value="FULL_VIA_KAKATIYA">Full Via Kakatiya</option>
+                                <option value="CREDIT_RECOVERY_ONLY">Credit Recovery Only</option>
+                                <option value="DIRECT_TO_FARMER">Direct To Farmer</option>
+                              </select>
+                            </div>
+                            <div>
+                              <div className="flex items-center justify-between mb-1">
+                                <label className="text-[11px] text-zinc-400">Buyer Source</label>
+                                {alloc.harvestArrangementType === 'FARMER_ARRANGED' && (
+                                  <div className="flex gap-1">
+                                    <button type="button" data-testid={`buyer-alloc-mode-external-${aIdx}`} onClick={() => updateAlloc({ buyerMode: 'external' })} className={`px-2 py-0.5 rounded text-[10px] ${alloc.buyerMode === 'external' ? 'bg-amber-600 text-white' : 'bg-white/5 text-zinc-400'}`}>External</button>
+                                    <button type="button" data-testid={`buyer-alloc-mode-registered-${aIdx}`} onClick={() => updateAlloc({ buyerMode: 'registered' })} className={`px-2 py-0.5 rounded text-[10px] ${alloc.buyerMode === 'registered' ? 'bg-emerald-600 text-white' : 'bg-white/5 text-zinc-400'}`}>Registered</button>
+                                  </div>
+                                )}
+                              </div>
+                              {alloc.buyerMode === 'registered' ? (
+                                <select
+                                  data-testid={`buyer-alloc-select-${aIdx}`}
+                                  value={alloc.buyerId}
+                                  onChange={(e) => updateAlloc({ buyerId: e.target.value })}
+                                  className="w-full bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-2 text-white"
+                                >
+                                  <option value="">-- Select Registered Buyer --</option>
+                                  {buyers.map((b) => <option key={b._id} value={b._id}>{b.buyerCode} — {b.buyerName} ({b.location || b.mobileNumber})</option>)}
+                                </select>
+                              ) : (
+                                <input
+                                  data-testid={`buyer-alloc-ext-name-${aIdx}`}
+                                  value={alloc.externalBuyerName}
+                                  onChange={(e) => updateAlloc({ externalBuyerName: e.target.value })}
+                                  placeholder="External Buyer Name *"
+                                  className="w-full bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-2 text-white"
+                                />
+                              )}
+                            </div>
+                          </div>
+
+                          {alloc.buyerMode === 'external' && (
+                            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                              <input data-testid={`buyer-alloc-ext-mobile-${aIdx}`} value={alloc.externalBuyerMobile} onChange={(e) => updateAlloc({ externalBuyerMobile: e.target.value })} placeholder="External Buyer Mobile (10-digit)" className="bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-white" />
+                              <input data-testid={`buyer-alloc-ext-company-${aIdx}`} value={alloc.externalBuyerCompany} onChange={(e) => updateAlloc({ externalBuyerCompany: e.target.value })} placeholder="Company / Plant Name" className="bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-white" />
+                              <input data-testid={`buyer-alloc-ext-location-${aIdx}`} value={alloc.externalBuyerLocation} onChange={(e) => updateAlloc({ externalBuyerLocation: e.target.value })} placeholder="Location" className="bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-1.5 text-white" />
+                            </div>
+                          )}
+
+                          {/* Per-Buyer Count-Wise Rows */}
+                          <div className="space-y-2 pt-1">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] font-bold text-zinc-300">Count-Wise Pricing Rows ({alloc.countLines.length})</span>
+                              {activeEditable && (
+                                <button
+                                  type="button"
+                                  data-testid={aIdx === 0 ? 'add-count-row-btn' : `buyer-alloc-${aIdx}-add-count-btn`}
+                                  onClick={() => updateAlloc({ countLines: [...alloc.countLines, emptyCountRow(alloc.allocationId, alloc.countLines.length)] })}
+                                  className="px-2 py-1 rounded bg-emerald-600/20 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                                >
+                                  <Plus size={11} /> Add Count Row
+                                </button>
+                              )}
+                            </div>
+
+                            {alloc.countLines.map((row, cIdx) => {
+                              const rowVal = Math.round(Math.max(0, Number(row.acceptedWeightKg || 0)) * Math.round(Math.max(0, Number(row.ratePerKg || 0)) * 100));
+                              return (
+                                <div key={row.lineId} className="p-2 rounded-lg bg-zinc-950/70 border border-white/10 space-y-2">
+                                  <div className="grid grid-cols-12 gap-2 items-center">
+                                    <div className="col-span-3">
+                                      <input
+                                        type="number"
+                                        step="any"
+                                        min="0.1"
+                                        placeholder="Count / kg"
+                                        data-testid={aIdx === 0 ? `count-row-count-${cIdx}` : `buyer-${aIdx}-count-${cIdx}`}
+                                        value={row.countPerKg}
+                                        onChange={(e) => updateCountRow(cIdx, (x) => ({ ...x, countPerKg: e.target.value }))}
+                                        className="w-full bg-zinc-900 border border-white/10 rounded px-2 py-1.5 text-white"
+                                      />
+                                    </div>
+                                    <div className="col-span-3">
+                                      <input
+                                        type="number"
+                                        step="any"
+                                        min="0.01"
+                                        placeholder="Accepted (kg)"
+                                        data-testid={aIdx === 0 ? `count-row-weight-${cIdx}` : `buyer-${aIdx}-weight-${cIdx}`}
+                                        value={row.acceptedWeightKg}
+                                        onChange={(e) => updateCountRow(cIdx, (x) => ({ ...x, acceptedWeightKg: e.target.value }))}
+                                        className="w-full bg-zinc-900 border border-white/10 rounded px-2 py-1.5 text-white"
+                                      />
+                                    </div>
+                                    <div className="col-span-3">
+                                      <input
+                                        type="number"
+                                        step="0.01"
+                                        min="0"
+                                        placeholder="Rate / kg (₹)"
+                                        data-testid={aIdx === 0 ? `count-row-rate-${cIdx}` : `buyer-${aIdx}-rate-${cIdx}`}
+                                        value={row.ratePerKg}
+                                        onChange={(e) => updateCountRow(cIdx, (x) => ({ ...x, ratePerKg: e.target.value }))}
+                                        className="w-full bg-zinc-900 border border-white/10 rounded px-2 py-1.5 text-white"
+                                      />
+                                    </div>
+                                    <div className="col-span-2 text-right font-mono text-emerald-300 font-semibold">
+                                      {fmtINRFromPaise(rowVal)}
+                                    </div>
+                                    <div className="col-span-1 flex items-center justify-end gap-1">
+                                      <button
+                                        type="button"
+                                        title="Gross / Tare / Net / Rejected breakdown"
+                                        onClick={() => updateCountRow(cIdx, (x) => ({ ...x, showWeightDetails: !x.showWeightDetails }))}
+                                        className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-zinc-300 hover:text-white"
+                                      >
+                                        G/T
+                                      </button>
+                                      {activeEditable && alloc.countLines.length > 1 && (
+                                        <button type="button" onClick={() => updateAlloc({ countLines: alloc.countLines.filter((_, j) => j !== cIdx) })} className="text-zinc-500 hover:text-rose-400">
+                                          <Trash2 size={13} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+
+                                  {row.showWeightDetails && (
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1 border-t border-white/5 text-[11px]">
+                                      <input
+                                        type="number"
+                                        step="any"
+                                        min="0"
+                                        placeholder="Gross (kg)"
+                                        value={row.grossWeightKg ?? ''}
+                                        onChange={(e) => {
+                                          const g = e.target.value;
+                                          updateCountRow(cIdx, (x) => {
+                                            const gNum = Number(g || 0);
+                                            const tNum = Number(x.tareWeightKg || 0);
+                                            const rNum = Number(x.rejectedWeightKg || 0);
+                                            const net = g ? Math.max(0, Math.round((gNum - tNum) * 1000) / 1000) : 0;
+                                            const acc = g ? Math.max(0, Math.round((net - rNum) * 1000) / 1000) : Number(x.acceptedWeightKg || 0);
+                                            return {
+                                              ...x,
+                                              grossWeightKg: g,
+                                              ...(g ? { netWeightKg: String(net), acceptedWeightKg: String(acc) } : {}),
+                                            };
+                                          });
+                                        }}
+                                        className="bg-zinc-900 border border-white/10 rounded px-2 py-1 text-white"
+                                      />
+                                      <input
+                                        type="number"
+                                        step="any"
+                                        min="0"
+                                        placeholder="Tare / Crate (kg)"
+                                        value={row.tareWeightKg ?? ''}
+                                        onChange={(e) => {
+                                          const tVal = e.target.value;
+                                          updateCountRow(cIdx, (x) => {
+                                            const gNum = Number(x.grossWeightKg || 0);
+                                            const tNum = Number(tVal || 0);
+                                            const rNum = Number(x.rejectedWeightKg || 0);
+                                            if (x.grossWeightKg) {
+                                              const net = Math.max(0, Math.round((gNum - tNum) * 1000) / 1000);
+                                              const acc = Math.max(0, Math.round((net - rNum) * 1000) / 1000);
+                                              return { ...x, tareWeightKg: tVal, netWeightKg: String(net), acceptedWeightKg: String(acc) };
+                                            }
+                                            return { ...x, tareWeightKg: tVal };
+                                          });
+                                        }}
+                                        className="bg-zinc-900 border border-white/10 rounded px-2 py-1 text-white"
+                                      />
+                                      <input
+                                        type="number"
+                                        step="any"
+                                        min="0"
+                                        placeholder="Net (kg)"
+                                        value={row.netWeightKg ?? ''}
+                                        onChange={(e) => updateCountRow(cIdx, (x) => ({ ...x, netWeightKg: e.target.value }))}
+                                        className="bg-zinc-900 border border-white/10 rounded px-2 py-1 text-white"
+                                      />
+                                      <input
+                                        type="number"
+                                        step="any"
+                                        min="0"
+                                        placeholder="Rejected (kg)"
+                                        value={row.rejectedWeightKg ?? ''}
+                                        onChange={(e) => {
+                                          const rVal = e.target.value;
+                                          updateCountRow(cIdx, (x) => {
+                                            const netNum = Number(x.netWeightKg || 0);
+                                            const rNum = Number(rVal || 0);
+                                            if (netNum > 0) {
+                                              const acc = Math.max(0, Math.round((netNum - rNum) * 1000) / 1000);
+                                              return { ...x, rejectedWeightKg: rVal, acceptedWeightKg: String(acc) };
+                                            }
+                                            return { ...x, rejectedWeightKg: rVal };
+                                          });
+                                        }}
+                                        className="bg-zinc-900 border border-white/10 rounded px-2 py-1 text-white"
+                                      />
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <div data-testid="weight-reconciliation-banner" className={`flex flex-wrap justify-between items-center p-3 rounded-xl border text-xs ${
+                      previewTotals.weight > 0 && Math.abs(previewUnallocatedKg) <= 0.01
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-200'
+                        : previewUnallocatedKg < -0.01
+                          ? 'bg-rose-500/10 border-rose-500/30 text-rose-200'
+                          : 'bg-white/5 border-white/10 text-zinc-200'
+                    }`}>
+                      <span>
+                        Preview Totals · Accepted: <strong>{previewTotals.weight.toLocaleString('en-IN')} kg</strong> · Vehicle Allocated:{' '}
+                        <strong>{previewVehicleAllocatedKg.toLocaleString('en-IN')} kg</strong>
+                        {previewVehicleAllocatedKg > 0 && (
+                          previewUnallocatedKg < -0.01
+                            ? ` (Over-allocated by ${Math.abs(previewUnallocatedKg)} kg!)`
+                            : previewUnallocatedKg > 0.01
+                              ? ` (Unallocated: ${previewUnallocatedKg} kg)`
+                              : ' (Weight Reconciled ✓)'
+                        )}
+                      </span>
+                      <span className="font-bold text-lime-400">Farmer Harvest Value: {fmtINRFromPaise(previewTotals.paise)}</span>
                     </div>
                   </div>
 
-                  {/* Vehicle & Transport Details */}
-                  <div className="p-3 rounded-xl bg-white/4 border border-white/10 space-y-2">
-                    <span className="font-bold text-white flex items-center gap-1.5"><Truck size={14} className="text-sky-400" /> Vehicle &amp; Delivery Details</span>
-                    <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
-                      <input value={opVehicleNo} onChange={(e) => setOpVehicleNo(e.target.value)} data-testid="vehicle-number-input" placeholder="Vehicle Reg # (e.g. AP37TW4455)" className="bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-2 text-white uppercase" />
-                      <input value={opDriverName} onChange={(e) => setOpDriverName(e.target.value)} data-testid="driver-name-input" placeholder="Driver Name" className="bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-2 text-white" />
-                      <input value={opDriverPhone} onChange={(e) => setOpDriverPhone(e.target.value)} placeholder="Driver Mobile (Optional)" className="bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-2 text-white" />
-                      <input value={opDestination} onChange={(e) => setOpDestination(e.target.value)} data-testid="delivery-destination-input" placeholder="Delivery Destination" className="bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-2 text-white" />
+                  {/* Multi-Vehicle & Batch Dispatch Allocations */}
+                  <div className="p-3.5 rounded-xl bg-white/4 border border-white/10 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold text-white flex items-center gap-1.5">
+                        <Truck size={14} className="text-sky-400" /> Vehicle &amp; Dispatch Allocations ({vehicleAllocs.length})
+                      </span>
+                      {activeEditable && (
+                        <button
+                          type="button"
+                          data-testid="add-vehicle-allocation-btn"
+                          onClick={() => setVehicleAllocs((prev) => [...prev, emptyVehicleAlloc(prev.length, opLocation)])}
+                          className="px-2.5 py-1 rounded-lg bg-sky-600/25 border border-sky-500/40 text-sky-300 font-semibold inline-flex items-center gap-1"
+                        >
+                          <Plus size={12} /> Add Vehicle
+                        </button>
+                      )}
                     </div>
+
+                    {vehicleAllocs.map((veh, vIdx) => {
+                      const updateVeh = (patch: Partial<VehicleAllocationDraft>) =>
+                        setVehicleAllocs((prev) => prev.map((x, i) => (i === vIdx ? { ...x, ...patch } : x)));
+                      return (
+                        <div key={veh.vehicleAllocationId} data-testid={`vehicle-alloc-card-${vIdx}`} className="p-3 rounded-xl bg-zinc-950/60 border border-white/10 space-y-2.5">
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono text-[11px] font-bold text-sky-300">{veh.vehicleAllocationId} · {veh.vehicleOwnership}</span>
+                            {activeEditable && vehicleAllocs.length > 1 && (
+                              <button type="button" onClick={() => setVehicleAllocs((prev) => prev.filter((_, i) => i !== vIdx))} className="text-rose-400 hover:text-rose-300 text-[11px] inline-flex items-center gap-1">
+                                <Trash2 size={12} /> Remove
+                              </button>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                            <input
+                              value={veh.vehicleNumber}
+                              onChange={(e) => updateVeh({ vehicleNumber: e.target.value })}
+                              data-testid={vIdx === 0 ? 'vehicle-number-input' : `vehicle-alloc-number-${vIdx}`}
+                              placeholder="Vehicle Reg # (e.g. AP37TW4455)"
+                              className="bg-zinc-900 border border-white/10 rounded-lg px-2.5 py-1.5 text-white uppercase"
+                            />
+                            <input
+                              value={veh.driverName}
+                              onChange={(e) => updateVeh({ driverName: e.target.value })}
+                              data-testid={vIdx === 0 ? 'driver-name-input' : `vehicle-alloc-driver-${vIdx}`}
+                              placeholder="Driver Name"
+                              className="bg-zinc-900 border border-white/10 rounded-lg px-2.5 py-1.5 text-white"
+                            />
+                            <input
+                              value={veh.driverPhone}
+                              onChange={(e) => updateVeh({ driverPhone: e.target.value })}
+                              placeholder="Driver Mobile"
+                              className="bg-zinc-900 border border-white/10 rounded-lg px-2.5 py-1.5 text-white"
+                            />
+                            <input
+                              value={veh.deliveryDestination}
+                              onChange={(e) => updateVeh({ deliveryDestination: e.target.value })}
+                              data-testid={vIdx === 0 ? 'delivery-destination-input' : `vehicle-alloc-dest-${vIdx}`}
+                              placeholder="Delivery Destination"
+                              className="bg-zinc-900 border border-white/10 rounded-lg px-2.5 py-1.5 text-white"
+                            />
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <select
+                              data-testid={`vehicle-alloc-ownership-${vIdx}`}
+                              value={veh.vehicleOwnership}
+                              onChange={(e) => updateVeh({ vehicleOwnership: e.target.value as 'OWN' | 'HIRED' })}
+                              className="bg-zinc-900 border border-white/10 rounded-lg px-2 py-1.5 text-white"
+                            >
+                              <option value="HIRED">Hired Vehicle</option>
+                              <option value="OWN">Own Vehicle</option>
+                            </select>
+                            <input
+                              value={veh.transporterName}
+                              onChange={(e) => updateVeh({ transporterName: e.target.value })}
+                              placeholder="Transporter Name"
+                              className="bg-zinc-900 border border-white/10 rounded-lg px-2 py-1.5 text-white"
+                            />
+                            <input
+                              type="number"
+                              min="0"
+                              data-testid={`vehicle-alloc-freight-${vIdx}`}
+                              value={veh.freightCharges}
+                              onChange={(e) => updateVeh({ freightCharges: e.target.value })}
+                              placeholder="Freight Charges (₹)"
+                              className="bg-zinc-900 border border-white/10 rounded-lg px-2 py-1.5 text-white"
+                            />
+                            <select
+                              data-testid={`vehicle-alloc-party-${vIdx}`}
+                              value={veh.expenseResponsibleParty}
+                              onChange={(e) => updateVeh({ expenseResponsibleParty: e.target.value as any })}
+                              className="bg-zinc-900 border border-white/10 rounded-lg px-2 py-1.5 text-white"
+                            >
+                              <option value="KAKATIYA">Freight: Kakatiya</option>
+                              <option value="BUYER">Freight: Buyer</option>
+                              <option value="FARMER">Freight: Farmer</option>
+                              <option value="SHARED">Freight: Shared</option>
+                            </select>
+                          </div>
+
+                          {/* Vehicle Batch Allocations (Buyer + Count Line + Allocated Kg) */}
+                          <div className="pt-1 border-t border-white/5 space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-[11px] text-zinc-400 font-semibold">Carried Buyer Lots &amp; Weights (prevents double-counting)</span>
+                              {activeEditable && (
+                                <button
+                                  type="button"
+                                  data-testid={`vehicle-alloc-add-batch-${vIdx}`}
+                                  onClick={() =>
+                                    updateVeh({
+                                      buyerAllocations: [
+                                        ...veh.buyerAllocations,
+                                        {
+                                          allocationId: buyerAllocs[0]?.allocationId || 'BAL-01',
+                                          countLineIds: buyerAllocs[0]?.countLines[0]?.lineId ? [buyerAllocs[0].countLines[0].lineId] : [],
+                                          allocatedWeightKg: '',
+                                        },
+                                      ],
+                                    })
+                                  }
+                                  className="text-[11px] text-sky-300 font-semibold"
+                                >
+                                  + Link Buyer Lot
+                                </button>
+                              )}
+                            </div>
+                            {veh.buyerAllocations.map((vb, bIdx) => {
+                              const targetBuyer = buyerAllocs.find((b) => b.allocationId === vb.allocationId);
+                              return (
+                                <div key={bIdx} className="grid grid-cols-12 gap-1.5 items-center">
+                                  <select
+                                    data-testid={`veh-${vIdx}-batch-buyer-${bIdx}`}
+                                    value={vb.allocationId}
+                                    onChange={(e) => {
+                                      const nextId = e.target.value;
+                                      const bObj = buyerAllocs.find((b) => b.allocationId === nextId);
+                                      updateVeh({
+                                        buyerAllocations: veh.buyerAllocations.map((item, k) =>
+                                          k === bIdx ? { ...item, allocationId: nextId, countLineIds: bObj?.countLines[0]?.lineId ? [bObj.countLines[0].lineId] : [] } : item
+                                        ),
+                                      });
+                                    }}
+                                    className="col-span-4 bg-zinc-900 border border-white/10 rounded px-2 py-1 text-white"
+                                  >
+                                    {buyerAllocs.map((b) => {
+                                      const regName = b.buyerId ? buyers.find((x) => x._id === b.buyerId)?.buyerName : b.externalBuyerName;
+                                      return <option key={b.allocationId} value={b.allocationId}>{b.allocationId} {regName ? `(${regName})` : ''}</option>;
+                                    })}
+                                  </select>
+                                  <select
+                                    data-testid={`veh-${vIdx}-batch-line-${bIdx}`}
+                                    value={vb.countLineIds[0] || ''}
+                                    onChange={(e) =>
+                                      updateVeh({
+                                        buyerAllocations: veh.buyerAllocations.map((item, k) =>
+                                          k === bIdx ? { ...item, countLineIds: e.target.value ? [e.target.value] : [] } : item
+                                        ),
+                                      })
+                                    }
+                                    className="col-span-4 bg-zinc-900 border border-white/10 rounded px-2 py-1 text-white"
+                                  >
+                                    <option value="">All Buyer Lots</option>
+                                    {(targetBuyer?.countLines || []).map((cl) => (
+                                      <option key={cl.lineId} value={cl.lineId}>
+                                        {cl.countPerKg || '?'}/kg ({cl.acceptedWeightKg || 0} kg)
+                                      </option>
+                                    ))}
+                                  </select>
+                                  <input
+                                    type="number"
+                                    step="any"
+                                    min="0"
+                                    data-testid={`veh-${vIdx}-batch-weight-${bIdx}`}
+                                    value={vb.allocatedWeightKg}
+                                    onChange={(e) =>
+                                      updateVeh({
+                                        buyerAllocations: veh.buyerAllocations.map((item, k) =>
+                                          k === bIdx ? { ...item, allocatedWeightKg: e.target.value } : item
+                                        ),
+                                      })
+                                    }
+                                    placeholder="Alloc kg"
+                                    className="col-span-3 bg-zinc-900 border border-white/10 rounded px-2 py-1 text-white"
+                                  />
+                                  {activeEditable && (
+                                    <button
+                                      type="button"
+                                      onClick={() => updateVeh({ buyerAllocations: veh.buyerAllocations.filter((_, k) => k !== bIdx) })}
+                                      className="col-span-1 text-zinc-500 hover:text-rose-400"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
 
-                  {/* Supporting Documents & Operational Expenses */}
+                  {/* Supporting Documents & Scoped Shared Operational Expenses */}
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div className="p-3 rounded-xl bg-white/4 border border-white/10 space-y-2">
                       <div className="flex items-center justify-between">
@@ -1483,22 +2141,101 @@ const HarvestDraft: React.FC = () => {
 
                     <div className="p-3 rounded-xl bg-white/4 border border-white/10 space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="font-bold text-white flex items-center gap-1.5"><ClipboardList size={14} /> Operational Expenses (₹{previewExpTotal.toLocaleString('en-IN')})</span>
+                        <span className="font-bold text-white flex items-center gap-1.5"><ClipboardList size={14} /> Operational &amp; Freight Expenses (₹{previewExpTotal.toLocaleString('en-IN')})</span>
                         {activeEditable && (
-                          <button type="button" onClick={() => setExpenses((ex) => [...ex, { category: 'ice', description: '', amount: '', responsibleParty: 'KAKATIYA' }])} className="text-[11px] text-emerald-300 font-semibold">+ Add Expense</button>
+                          <button
+                            type="button"
+                            data-testid="add-expense-btn"
+                            onClick={() =>
+                              setExpenses((ex) => [
+                                ...ex,
+                                {
+                                  scope: 'HARVEST',
+                                  category: 'ice',
+                                  description: '',
+                                  amount: '',
+                                  responsibleParty: 'KAKATIYA',
+                                  sharedAllocations: [
+                                    { party: 'KAKATIYA', percent: '50' },
+                                    { party: 'BUYER', percent: '50' },
+                                  ],
+                                },
+                              ])
+                            }
+                            className="text-[11px] text-emerald-300 font-semibold"
+                          >
+                            + Add Expense
+                          </button>
                         )}
                       </div>
                       {expenses.map((ex, idx) => (
-                        <div key={idx} className="grid grid-cols-12 gap-1.5 items-center">
-                          <input value={ex.description} onChange={(e) => setExpenses((ls) => ls.map((x, i) => i === idx ? { ...x, description: e.target.value } : x))} placeholder="Item (Ice/Labour)" className="col-span-4 bg-zinc-950 border border-white/10 rounded px-2 py-1 text-white" />
-                          <input type="number" min="0" value={ex.amount} onChange={(e) => setExpenses((ls) => ls.map((x, i) => i === idx ? { ...x, amount: e.target.value } : x))} placeholder="₹ Amt" className="col-span-3 bg-zinc-950 border border-white/10 rounded px-2 py-1 text-white" />
-                          <select value={ex.responsibleParty} onChange={(e) => setExpenses((ls) => ls.map((x, i) => i === idx ? { ...x, responsibleParty: e.target.value as any } : x))} className="col-span-4 bg-zinc-950 border border-white/10 rounded px-1.5 py-1 text-white">
-                            <option value="KAKATIYA">Kakatiya</option>
-                            <option value="FARMER">Farmer</option>
-                            <option value="BUYER">Buyer</option>
-                            <option value="SHARED">Shared</option>
-                          </select>
-                          {activeEditable && <button type="button" onClick={() => setExpenses((ls) => ls.filter((_, i) => i !== idx))} className="col-span-1 text-zinc-500 hover:text-rose-400"><Trash2 size={12} /></button>}
+                        <div key={idx} className="p-2 rounded-lg bg-zinc-950/60 border border-white/10 space-y-1.5">
+                          <div className="grid grid-cols-12 gap-1.5 items-center">
+                            <select value={ex.scope} onChange={(e) => setExpenses((ls) => ls.map((x, i) => i === idx ? { ...x, scope: e.target.value as any } : x))} className="col-span-3 bg-zinc-900 border border-white/10 rounded px-1.5 py-1 text-white">
+                              <option value="HARVEST">Harvest</option>
+                              <option value="BUYER">Buyer</option>
+                              <option value="VEHICLE">Vehicle</option>
+                            </select>
+                            <input data-testid={`expense-desc-${idx}`} value={ex.description} onChange={(e) => setExpenses((ls) => ls.map((x, i) => i === idx ? { ...x, description: e.target.value } : x))} placeholder="Item (Ice/Labour)" className="col-span-3 bg-zinc-900 border border-white/10 rounded px-2 py-1 text-white" />
+                            <input data-testid={`expense-amount-${idx}`} type="number" min="0" value={ex.amount} onChange={(e) => setExpenses((ls) => ls.map((x, i) => i === idx ? { ...x, amount: e.target.value } : x))} placeholder="₹ Amt" className="col-span-2 bg-zinc-900 border border-white/10 rounded px-2 py-1 text-white" />
+                            <select data-testid={`expense-party-${idx}`} value={ex.responsibleParty} onChange={(e) => setExpenses((ls) => ls.map((x, i) => i === idx ? { ...x, responsibleParty: e.target.value as any } : x))} className="col-span-3 bg-zinc-900 border border-white/10 rounded px-1.5 py-1 text-white">
+                              <option value="KAKATIYA">Kakatiya</option>
+                              <option value="FARMER">Farmer</option>
+                              <option value="BUYER">Buyer</option>
+                              <option value="SHARED">Shared</option>
+                            </select>
+                            {activeEditable && <button type="button" onClick={() => setExpenses((ls) => ls.filter((_, i) => i !== idx))} className="col-span-1 text-zinc-500 hover:text-rose-400"><Trash2 size={12} /></button>}
+                          </div>
+                          {ex.responsibleParty === 'SHARED' && (
+                            <div className="grid grid-cols-2 gap-1.5 pt-1 border-t border-white/5 text-[11px]">
+                              {ex.sharedAllocations.map((s, sIdx) => (
+                                <div key={sIdx} className="flex gap-1 items-center">
+                                  <select
+                                    value={s.party}
+                                    onChange={(e) =>
+                                      setExpenses((ls) =>
+                                        ls.map((x, i) =>
+                                          i === idx
+                                            ? {
+                                                ...x,
+                                                sharedAllocations: x.sharedAllocations.map((sp, j) => (j === sIdx ? { ...sp, party: e.target.value as any } : sp)),
+                                              }
+                                            : x
+                                        )
+                                      )
+                                    }
+                                    className="bg-zinc-900 border border-white/10 rounded px-1.5 py-0.5 text-white"
+                                  >
+                                    <option value="KAKATIYA">Kakatiya</option>
+                                    <option value="BUYER">Buyer</option>
+                                    <option value="FARMER">Farmer</option>
+                                  </select>
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    max="100"
+                                    data-testid={`expense-${idx}-share-pct-${sIdx}`}
+                                    value={s.percent}
+                                    onChange={(e) =>
+                                      setExpenses((ls) =>
+                                        ls.map((x, i) =>
+                                          i === idx
+                                            ? {
+                                                ...x,
+                                                sharedAllocations: x.sharedAllocations.map((sp, j) => (j === sIdx ? { ...sp, percent: e.target.value } : sp)),
+                                              }
+                                            : x
+                                        )
+                                      )
+                                    }
+                                    placeholder="%"
+                                    className="w-16 bg-zinc-900 border border-white/10 rounded px-1.5 py-0.5 text-white"
+                                  />
+                                  <span className="text-zinc-400">%</span>
+                                </div>
+                              ))}
+                            </div>
+                          )}
                         </div>
                       ))}
                     </div>
