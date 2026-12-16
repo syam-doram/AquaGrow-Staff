@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useAuth, canStock, canBill, canClose, isManager } from '../context/AuthContext';
+import { useAuth, canStock, canBill, canClose, isManager, canOperateHarvests } from '../context/AuthContext';
 import {
   LayoutDashboard, PackagePlus, Package,
   CreditCard, ClipboardCheck, Sprout, FileText, LogOut, UserCheck,
@@ -12,7 +12,7 @@ interface NavItem {
   path: string;
   labelKey: StaffLabelKey;
   icon: React.FC<any>;
-  show: (role: string) => boolean;
+  show: (role: string, user?: any) => boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
@@ -28,7 +28,7 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/farmers',        labelKey: 'navFarmers',          icon: Users,           show: () => true },
   { path: '/buyers',         labelKey: 'navBuyers',           icon: UserCheck,       show: () => true },
   { path: '/day-close',      labelKey: 'navDayClose',         icon: ClipboardCheck,  show: canClose },
-  { path: '/harvest-draft',  labelKey: 'navHarvestDraft',     icon: Sprout,          show: isManager },
+  { path: '/harvests',       labelKey: 'navHarvestManagement', icon: Sprout,         show: (_r, u) => canOperateHarvests(u) },
   { path: '/statement',      labelKey: 'navStatement',        icon: FileText,        show: isManager },
 ];
 
@@ -39,7 +39,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const role = user?.role || '';
-  const visibleItems = NAV_ITEMS.filter(item => item.show(role));
+  const visibleItems = NAV_ITEMS.filter(item => item.show(role, user));
   const initials = (user?.name ?? 'S').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
 
   const NavLinks = ({ onClick }: { onClick?: () => void }) => (

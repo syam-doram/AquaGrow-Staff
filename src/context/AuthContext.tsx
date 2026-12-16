@@ -8,6 +8,7 @@ export interface StaffUser {
   role: string;
   tenantId?: string;
   active: boolean;
+  permissions?: string[];
 }
 
 interface AuthContextValue {
@@ -29,6 +30,29 @@ export const canStock   = (role: string) => ['stock_staff', 'shop_manager', 'own
 export const canBill    = (role: string) => ['billing_staff', 'shop_manager', 'owner', 'sales_admin', 'operations_admin'].includes(role);
 export const canClose   = (role: string) => ['shop_manager', 'owner', 'operations_admin'].includes(role);
 export const isManager  = (role: string) => ['shop_manager', 'owner', 'operations_admin', 'inventory_admin', 'sales_admin'].includes(role);
+
+const FALLBACK_STAFF_PERMS: Record<string, string[]> = {
+  owner: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel'],
+  super_admin: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel'],
+  operations_admin: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel'],
+  shop_manager: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign'],
+  sales_admin: ['harvests:view', 'harvests:review'],
+  inventory_admin: ['harvests:view', 'harvests:review'],
+  finance_admin: ['harvests:view', 'harvests:review'],
+  billing_staff: ['harvests:view'],
+  stock_staff: ['harvests:view'],
+};
+
+export const hasStaffPermission = (user: StaffUser | null | undefined, perm: string): boolean => {
+  if (!user) return false;
+  if (Array.isArray(user.permissions) && user.permissions.length > 0) {
+    return user.permissions.includes(perm);
+  }
+  return (FALLBACK_STAFF_PERMS[user.role] || []).includes(perm);
+};
+
+export const canOperateHarvests = (user: StaffUser | null | undefined): boolean =>
+  Boolean(user && (isManager(user.role) || hasStaffPermission(user, 'harvests:create') || hasStaffPermission(user, 'harvests:update') || hasStaffPermission(user, 'harvests:view')));
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<StaffUser | null>(null);

@@ -42,6 +42,7 @@ const App: React.FC = () => (
           <Route path="invoice/credit" element={<Layout><CreditBillingPage /></Layout>} />
           <Route path="payments"      element={<Layout><Payments /></Layout>} />
           <Route path="day-close"     element={<Layout><DayClose /></Layout>} />
+          <Route path="harvests"      element={<Layout><HarvestDraft /></Layout>} />
           <Route path="harvest-draft" element={<Layout><HarvestDraft /></Layout>} />
           <Route path="statement"     element={<Layout><Statement /></Layout>} />
           <Route path="farmers"       element={<Layout><FarmerRegister /></Layout>} />
