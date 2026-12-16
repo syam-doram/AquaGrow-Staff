@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useAuth, canStock, canBill, canClose, isManager, canOperateHarvests } from '../context/AuthContext';
+import { useAuth, canStock, canBill, canClose, isManager, canOperateHarvests, canAccessBuyerPayments } from '../context/AuthContext';
 import {
   LayoutDashboard, PackagePlus, Package,
   CreditCard, ClipboardCheck, Sprout, FileText, LogOut, UserCheck,
-  Fish, Menu, X, ChevronRight, Users, ReceiptText, IndianRupee, Banknote, Languages,
+  Fish, Menu, X, ChevronRight, Users, ReceiptText, IndianRupee, Banknote, Languages, Wallet,
 } from 'lucide-react';
 import { StaffLabelKey, useStaffI18n } from '../i18n/staffLabels';
 
@@ -29,6 +29,7 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/buyers',         labelKey: 'navBuyers',           icon: UserCheck,       show: () => true },
   { path: '/day-close',      labelKey: 'navDayClose',         icon: ClipboardCheck,  show: canClose },
   { path: '/harvests',       labelKey: 'navHarvestManagement', icon: Sprout,         show: (_r, u) => canOperateHarvests(u) },
+  { path: '/buyer-payments', labelKey: 'navBuyerPayments',     icon: Wallet,         show: (_r, u) => canAccessBuyerPayments(u) },
   { path: '/statement',      labelKey: 'navStatement',        icon: FileText,        show: isManager },
 ];
 

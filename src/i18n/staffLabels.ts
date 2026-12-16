@@ -112,6 +112,11 @@ const LABELS = {
     correctionRequiredHarvests: 'Correction Required',
     completedHarvests: 'Completed',
     cancelledHarvests: 'Cancelled',
+    navBuyerPayments: 'Buyer Payments',
+    buyerPaymentsTitle: 'Buyer Payment Transfers',
+    buyerPaymentsSub: 'Record buyer payments & advances for Finance Admin verification. Confidential commission & bank details remain hidden.',
+    recordBuyerPayment: 'Record Buyer Transfer',
+    pendingVerificationLabel: 'Pending Verification',
   },
   te: {
     brandName: 'కాకతీయ ఆక్వా నీడ్స్',
@@ -222,6 +227,11 @@ const LABELS = {
     correctionRequiredHarvests: 'సవరణ అవసరం',
     completedHarvests: 'ఆమోదించబడినవి',
     cancelledHarvests: 'రద్దు చేసినవి',
+    navBuyerPayments: 'కొనుగోలుదారు చెల్లింపులు',
+    buyerPaymentsTitle: 'కొనుగోలుదారు చెల్లింపు బదిలీలు',
+    buyerPaymentsSub: 'ఫైనాన్స్ అడ్మిన్ నిర్ధారణ కోసం కొనుగోలుదారు చెల్లింపులు మరియు అడ్వాన్స్‌లను నమోదు చేయండి.',
+    recordBuyerPayment: 'కొత్త చెల్లింపు నమోదు',
+    pendingVerificationLabel: 'నిర్ధారణ పెండింగ్‌లో ఉంది',
   },
 } as const;
 

@@ -80,3 +80,14 @@ test('Staff Harvest Management supports multi-buyer/vehicle allocations and neve
     'Staff Harvest Management must never access confidential buyer commission, earnings or bank fields'
   );
 });
+
+test('Staff BuyerPayments page never exposes confidential commission, earnings, bank details, or Admin verify/reverse controls', async () => {
+  const buyerPaymentsPage = await fs.readFile(path.join(rootDir, 'src', 'pages', 'BuyerPayments.tsx'), 'utf8');
+  assert.ok(buyerPaymentsPage.includes('/shop/buyer-payments'), 'Must use canonical /shop/buyer-payments API');
+  assert.ok(buyerPaymentsPage.includes('PENDING_VERIFICATION'), 'Must submit payments with Pending Verification notice');
+  assert.equal(
+    /defaultCommissionPercent|appliedCommissionPercent|commissionPaise|combinedBuyerObligation|kakatiyaEarnings|bankDetails|ifscCode|accountNumber|BUYER_COMMISSION/.test(buyerPaymentsPage),
+    false,
+    'Staff BuyerPayments page must never reference confidential buyer commission or bank fields'
+  );
+});

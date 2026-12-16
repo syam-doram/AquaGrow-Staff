@@ -32,14 +32,14 @@ export const canClose   = (role: string) => ['shop_manager', 'owner', 'operation
 export const isManager  = (role: string) => ['shop_manager', 'owner', 'operations_admin', 'inventory_admin', 'sales_admin'].includes(role);
 
 const FALLBACK_STAFF_PERMS: Record<string, string[]> = {
-  owner: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel'],
-  super_admin: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel'],
-  operations_admin: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel'],
-  shop_manager: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign'],
-  sales_admin: ['harvests:view', 'harvests:review'],
-  inventory_admin: ['harvests:view', 'harvests:review'],
-  finance_admin: ['harvests:view', 'harvests:review'],
-  billing_staff: ['harvests:view'],
+  owner: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel', 'buyer_payments:view', 'buyer_payments:create', 'buyer_payments:verify', 'buyer_payments:reject', 'buyer_payments:allocate', 'buyer_payments:reverse'],
+  super_admin: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel', 'buyer_payments:view', 'buyer_payments:create', 'buyer_payments:verify', 'buyer_payments:reject', 'buyer_payments:allocate', 'buyer_payments:reverse'],
+  operations_admin: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel', 'buyer_payments:view', 'buyer_payments:create'],
+  shop_manager: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'buyer_payments:view', 'buyer_payments:create'],
+  sales_admin: ['harvests:view', 'harvests:review', 'buyer_payments:view', 'buyer_payments:create'],
+  inventory_admin: ['harvests:view', 'harvests:review', 'buyer_payments:view'],
+  finance_admin: ['harvests:view', 'harvests:review', 'buyer_payments:view', 'buyer_payments:create', 'buyer_payments:verify', 'buyer_payments:reject', 'buyer_payments:allocate', 'buyer_payments:reverse'],
+  billing_staff: ['harvests:view', 'buyer_payments:view', 'buyer_payments:create'],
   stock_staff: ['harvests:view'],
 };
 
@@ -53,6 +53,9 @@ export const hasStaffPermission = (user: StaffUser | null | undefined, perm: str
 
 export const canOperateHarvests = (user: StaffUser | null | undefined): boolean =>
   Boolean(user && (isManager(user.role) || hasStaffPermission(user, 'harvests:create') || hasStaffPermission(user, 'harvests:update') || hasStaffPermission(user, 'harvests:view')));
+
+export const canAccessBuyerPayments = (user: StaffUser | null | undefined): boolean =>
+  Boolean(user && (isManager(user.role) || hasStaffPermission(user, 'buyer_payments:view') || hasStaffPermission(user, 'buyer_payments:create')));
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<StaffUser | null>(null);

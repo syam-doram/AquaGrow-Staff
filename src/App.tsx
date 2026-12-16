@@ -15,6 +15,7 @@ import CreditBillingPage from './pages/CreditBillingPage';
 import Payments from './pages/Payments';
 import DayClose from './pages/DayClose';
 import HarvestDraft from './pages/HarvestDraft';
+import BuyerPayments from './pages/BuyerPayments';
 import Statement from './pages/Statement';
 import FarmerRegister from './pages/FarmerRegister';
 import Buyers from './pages/Buyers';
@@ -44,6 +45,7 @@ const App: React.FC = () => (
           <Route path="day-close"     element={<Layout><DayClose /></Layout>} />
           <Route path="harvests"      element={<Layout><HarvestDraft /></Layout>} />
           <Route path="harvest-draft" element={<Layout><HarvestDraft /></Layout>} />
+          <Route path="buyer-payments" element={<Layout><BuyerPayments /></Layout>} />
           <Route path="statement"     element={<Layout><Statement /></Layout>} />
           <Route path="farmers"       element={<Layout><FarmerRegister /></Layout>} />
           <Route path="buyers"        element={<Layout><Buyers /></Layout>} />
