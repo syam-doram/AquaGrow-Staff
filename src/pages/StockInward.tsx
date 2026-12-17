@@ -14,6 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import { useStaffI18n } from '../i18n/staffLabels';
 import {
   computeLineDifferenceWarnings,
@@ -21,6 +22,7 @@ import {
   formatDateDMY,
   getCategoriesForBrand,
   getIstDateKey,
+  isFinancialStaffRole,
   type CascadeProductItem,
   type StagedInvoiceLine,
 } from '../utils/stockInwardHelpers';
@@ -41,6 +43,8 @@ interface LineDraft {
   taxBasis: 'inclusive' | 'exclusive';
   discountPercent: string;
   discountAmount: string;
+  staffFlaggedRateMismatch: boolean;
+  staffCommercialNote: string;
   remarks: string;
 }
 
@@ -59,6 +63,8 @@ const emptyDraft = (): LineDraft => ({
   taxBasis: 'exclusive',
   discountPercent: '0',
   discountAmount: '0',
+  staffFlaggedRateMismatch: false,
+  staffCommercialNote: '',
   remarks: '',
 });
 
@@ -72,6 +78,8 @@ const RECON_STYLES: Record<string, string> = {
 
 const StockInward: React.FC = () => {
   const { t } = useStaffI18n();
+  const { user } = useAuth();
+  const isFinancialUser = isFinancialStaffRole(user?.role);
 
   // Master data from Admin (no free-text suppliers or duplicate product creation)
   const [suppliers, setSuppliers] = useState<any[]>([]);
@@ -96,6 +104,8 @@ const StockInward: React.FC = () => {
   const [attachmentUrl, setAttachmentUrl] = useState('');
   const [attachmentName, setAttachmentName] = useState('');
   const [invoiceNotes, setInvoiceNotes] = useState('');
+  const [staffFlaggedCommercialIssue, setStaffFlaggedCommercialIssue] = useState(false);
+  const [staffCommercialIssueNote, setStaffCommercialIssueNote] = useState('');
 
   // Staged multi-product / multi-batch lines
   const [draft, setDraft] = useState<LineDraft>(emptyDraft);
@@ -208,21 +218,24 @@ const StockInward: React.FC = () => {
             : prod.mrp != null
               ? String(prod.mrp)
               : '',
-        wholesaleRatePerPackage:
-          poItem?.ratePerPackage != null
-            ? String(poItem.ratePerPackage)
-            : poItem?.rate != null
-              ? String(poItem.rate)
-              : '',
+        wholesaleRatePerPackage: isFinancialUser
+          ? (poItem?.ratePerPackage != null
+              ? String(poItem.ratePerPackage)
+              : poItem?.rate != null
+                ? String(poItem.rate)
+                : '')
+          : '',
         hsnCode: poItem?.hsnCode || prod.hsnCode || '',
         gstPercent: String(poItem?.gstPercent ?? prod.gstRate ?? 0),
         taxBasis: (poItem?.taxBasis || prod.rateTaxBasis || 'exclusive') as 'inclusive' | 'exclusive',
-        discountPercent: String(poItem?.discountPercent ?? 0),
+        discountPercent: isFinancialUser ? String(poItem?.discountPercent ?? 0) : '0',
         discountAmount: '0',
+        staffFlaggedRateMismatch: false,
+        staffCommercialNote: '',
         remarks: '',
       });
     },
-    []
+    [isFinancialUser]
   );
 
   const handleSelectSupplier = (supId: string) => {
@@ -320,8 +333,9 @@ const StockInward: React.FC = () => {
       product: selectedProduct,
       poItem: selectedPoItem,
       cumulativeSubmittedForProduct: currentCumulativeForProduct,
+      isFinancial: isFinancialUser,
     });
-  }, [selectedProduct, selectedPoItem, draft, currentCumulativeForProduct]);
+  }, [selectedProduct, selectedPoItem, draft, currentCumulativeForProduct, isFinancialUser]);
 
   const handleAddOrUpdateLine = () => {
     setError('');
@@ -382,12 +396,14 @@ const StockInward: React.FC = () => {
       expiryDate: draft.expiryDate || undefined,
       printedMrpPerPackage: draft.printedMrpPerPackage !== '' ? Number(draft.printedMrpPerPackage) : undefined,
       wholesaleRatePerPackage:
-        draft.wholesaleRatePerPackage !== '' ? Number(draft.wholesaleRatePerPackage) : undefined,
+        isFinancialUser && draft.wholesaleRatePerPackage !== '' ? Number(draft.wholesaleRatePerPackage) : undefined,
       hsnCode: draft.hsnCode.trim() || undefined,
       gstPercent: Number(draft.gstPercent || 0),
       taxBasis: draft.taxBasis,
-      discountPercent: Number(draft.discountPercent || 0),
-      discountAmount: Number(draft.discountAmount || 0),
+      discountPercent: isFinancialUser ? Number(draft.discountPercent || 0) : 0,
+      discountAmount: isFinancialUser ? Number(draft.discountAmount || 0) : 0,
+      staffFlaggedRateMismatch: Boolean(draft.staffFlaggedRateMismatch),
+      staffCommercialNote: draft.staffCommercialNote.trim() || undefined,
       remarks: draft.remarks.trim() || undefined,
     };
 
@@ -419,8 +435,10 @@ const StockInward: React.FC = () => {
       hsnCode: line.hsnCode || '',
       gstPercent: String(line.gstPercent),
       taxBasis: line.taxBasis,
-      discountPercent: String(line.discountPercent),
-      discountAmount: String(line.discountAmount),
+      discountPercent: isFinancialUser ? String(line.discountPercent) : '0',
+      discountAmount: isFinancialUser ? String(line.discountAmount) : '0',
+      staffFlaggedRateMismatch: Boolean(line.staffFlaggedRateMismatch),
+      staffCommercialNote: line.staffCommercialNote || '',
       remarks: line.remarks || '',
     });
   };
@@ -468,6 +486,8 @@ const StockInward: React.FC = () => {
         attachmentUrl: attachmentUrl.trim() || undefined,
         attachmentName: attachmentName.trim() || undefined,
         invoiceNotes: invoiceNotes.trim() || undefined,
+        staffFlaggedCommercialIssue: staffFlaggedCommercialIssue || lines.some((l) => l.staffFlaggedRateMismatch),
+        staffCommercialIssueNote: staffCommercialIssueNote.trim() || undefined,
         items: lines.map((l) => ({
           companyId: l.companyId,
           brandName: l.brandName,
@@ -481,12 +501,18 @@ const StockInward: React.FC = () => {
           manufactureDate: l.manufactureDate,
           expiryDate: l.expiryDate,
           printedMrpPerPackage: l.printedMrpPerPackage,
-          wholesaleRatePerPackage: l.wholesaleRatePerPackage,
+          ...(isFinancialUser
+            ? {
+                wholesaleRatePerPackage: l.wholesaleRatePerPackage,
+                discountPercent: l.discountPercent,
+                discountAmount: l.discountAmount,
+              }
+            : {}),
           hsnCode: l.hsnCode,
           gstPercent: l.gstPercent,
           taxBasis: l.taxBasis,
-          discountPercent: l.discountPercent,
-          discountAmount: l.discountAmount,
+          staffFlaggedRateMismatch: Boolean(l.staffFlaggedRateMismatch),
+          staffCommercialNote: l.staffCommercialNote,
           remarks: l.remarks,
         })),
       };
@@ -497,6 +523,8 @@ const StockInward: React.FC = () => {
       setLines([]);
       setInvoiceNumber('');
       setInvoiceNotes('');
+      setStaffFlaggedCommercialIssue(false);
+      setStaffCommercialIssueNote('');
       setAttachmentUrl('');
       setAttachmentName('');
       await loadBootstrapAndQueue();
@@ -741,6 +769,29 @@ const StockInward: React.FC = () => {
                 className="w-full bg-zinc-950 border border-white/15 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
               />
             </div>
+
+            {!isFinancialUser && (
+              <div className="bg-amber-500/10 border border-amber-500/25 rounded-xl p-3 space-y-2">
+                <label className="flex items-center gap-2 text-xs text-amber-200 font-semibold cursor-pointer">
+                  <input
+                    type="checkbox"
+                    data-testid="inward-flag-header-commercial"
+                    checked={staffFlaggedCommercialIssue}
+                    onChange={(e) => setStaffFlaggedCommercialIssue(e.target.checked)}
+                    className="rounded border-amber-500/50 bg-zinc-950"
+                  />
+                  Flag Supplier Paper Bill Commercial / Rate Difference for Admin Review
+                </label>
+                {staffFlaggedCommercialIssue && (
+                  <input
+                    value={staffCommercialIssueNote}
+                    onChange={(e) => setStaffCommercialIssueNote(e.target.value)}
+                    placeholder="Optional note for Admin (e.g., supplier paper bill total/rate needs owner verification)..."
+                    className="w-full bg-zinc-950 border border-white/15 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-500"
+                  />
+                )}
+              </div>
+            )}
           </div>
 
           {/* STEP 3 -> 4 -> 5: Company/Brand -> Category -> Admin Product Master -> Batch Entry */}
@@ -921,19 +972,37 @@ const StockInward: React.FC = () => {
                   className="w-full bg-zinc-950 border border-white/15 rounded-xl px-3 py-2 text-white font-mono"
                 />
               </div>
-              <div>
-                <label className="block text-zinc-400 mb-1">Wholesale Rate / Pkg (₹)</label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  data-testid="inward-line-rate"
-                  value={draft.wholesaleRatePerPackage}
-                  onChange={(e) => setDraft({ ...draft, wholesaleRatePerPackage: e.target.value })}
-                  placeholder="Invoice rate"
-                  className="w-full bg-zinc-950 border border-white/15 rounded-xl px-3 py-2 text-white font-mono"
-                />
-              </div>
+              {isFinancialUser ? (
+                <div>
+                  <label className="block text-zinc-400 mb-1">Wholesale Rate / Pkg (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    data-testid="inward-line-rate"
+                    value={draft.wholesaleRatePerPackage}
+                    onChange={(e) => setDraft({ ...draft, wholesaleRatePerPackage: e.target.value })}
+                    placeholder="Invoice rate"
+                    className="w-full bg-zinc-950 border border-white/15 rounded-xl px-3 py-2 text-white font-mono"
+                  />
+                </div>
+              ) : (
+                <div className="md:col-span-2 bg-zinc-950/70 border border-white/10 rounded-xl px-3 py-2 flex flex-col justify-center">
+                  <label className="flex items-center gap-2 text-zinc-300 font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      data-testid="inward-line-flag-mismatch"
+                      checked={draft.staffFlaggedRateMismatch}
+                      onChange={(e) => setDraft({ ...draft, staffFlaggedRateMismatch: e.target.checked })}
+                      className="rounded border-white/25 bg-zinc-900"
+                    />
+                    <span>Flag paper bill rate/discount difference for Admin</span>
+                  </label>
+                  <span className="text-[10px] text-zinc-500 mt-0.5">
+                    Wholesale rates, discounts &amp; landed costs are confidential (Admin PO rate used automatically).
+                  </span>
+                </div>
+              )}
 
               <div>
                 <label className="block text-zinc-400 mb-1">HSN Code</label>
@@ -966,30 +1035,32 @@ const StockInward: React.FC = () => {
                   </select>
                 </div>
               </div>
-              <div>
-                <label className="block text-zinc-400 mb-1">Invoice Disc % / ₹</label>
-                <div className="flex gap-1">
-                  <input
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="0.1"
-                    value={draft.discountPercent}
-                    onChange={(e) => setDraft({ ...draft, discountPercent: e.target.value })}
-                    placeholder="%"
-                    className="w-1/2 bg-zinc-950 border border-white/15 rounded-xl px-2 py-2 text-white font-mono"
-                  />
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={draft.discountAmount}
-                    onChange={(e) => setDraft({ ...draft, discountAmount: e.target.value })}
-                    placeholder="₹"
-                    className="w-1/2 bg-zinc-950 border border-white/15 rounded-xl px-2 py-2 text-white font-mono"
-                  />
+              {isFinancialUser && (
+                <div>
+                  <label className="block text-zinc-400 mb-1">Invoice Disc % / ₹</label>
+                  <div className="flex gap-1">
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="0.1"
+                      value={draft.discountPercent}
+                      onChange={(e) => setDraft({ ...draft, discountPercent: e.target.value })}
+                      placeholder="%"
+                      className="w-1/2 bg-zinc-950 border border-white/15 rounded-xl px-2 py-2 text-white font-mono"
+                    />
+                    <input
+                      type="number"
+                      min="0"
+                      step="0.01"
+                      value={draft.discountAmount}
+                      onChange={(e) => setDraft({ ...draft, discountAmount: e.target.value })}
+                      placeholder="₹"
+                      className="w-1/2 bg-zinc-950 border border-white/15 rounded-xl px-2 py-2 text-white font-mono"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
               <div>
                 <label className="block text-zinc-400 mb-1">Free Qty (Pkgs)</label>
                 <input
@@ -1076,8 +1147,8 @@ const StockInward: React.FC = () => {
                       <th className="py-2 pr-3">Batch / Expiry</th>
                       <th className="py-2 pr-3 text-right">PO Pend → Recd</th>
                       <th className="py-2 pr-3 text-right">Free / Dmg / Rej</th>
-                      <th className="py-2 pr-3 text-right">MRP / Rate</th>
-                      <th className="py-2 pr-3">Tax</th>
+                      <th className="py-2 pr-3 text-right">{isFinancialUser ? 'MRP / Rate' : 'Printed MRP'}</th>
+                      <th className="py-2 pr-3">Tax / HSN</th>
                       <th className="py-2 text-right">Actions</th>
                     </tr>
                   </thead>
@@ -1111,9 +1182,17 @@ const StockInward: React.FC = () => {
                         </td>
                         <td className="py-2.5 pr-3 text-right font-mono">
                           <div>MRP ₹{l.printedMrpPerPackage ?? '—'}</div>
-                          <div className="text-zinc-400">
-                            Rate {l.wholesaleRatePerPackage != null ? `₹${l.wholesaleRatePerPackage}` : 'PO Default'}
-                          </div>
+                          {isFinancialUser ? (
+                            <div className="text-zinc-400">
+                              Rate {l.wholesaleRatePerPackage != null ? `₹${l.wholesaleRatePerPackage}` : 'PO Default'}
+                            </div>
+                          ) : l.staffFlaggedRateMismatch ? (
+                            <span className="inline-block mt-0.5 text-[10px] px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300">
+                              Admin Check Flagged
+                            </span>
+                          ) : (
+                            <div className="text-[10px] text-zinc-500">Admin Rate Locked</div>
+                          )}
                         </td>
                         <td className="py-2.5 pr-3 text-[11px] text-zinc-300">
                           {l.gstPercent}% ({l.taxBasis})
@@ -1353,7 +1432,7 @@ const StockInward: React.FC = () => {
                     <th className="border border-slate-400 px-2 py-1.5">Manufacturer Batch #</th>
                     <th className="border border-slate-400 px-2 py-1.5">Expiry Date</th>
                     <th className="border border-slate-400 px-2 py-1.5">Printed MRP</th>
-                    <th className="border border-slate-400 px-2 py-1.5">Wholesale Rate</th>
+                    {isFinancialUser && <th className="border border-slate-400 px-2 py-1.5">Wholesale Rate</th>}
                     <th className="border border-slate-400 px-2 py-1.5">Damaged Qty</th>
                     <th className="border border-slate-400 px-2 py-1.5">Remarks</th>
                   </tr>
@@ -1374,7 +1453,7 @@ const StockInward: React.FC = () => {
                       <td className="border border-slate-400 px-2 py-2 min-w-[95px]">&nbsp;</td>
                       <td className="border border-slate-400 px-2 py-2 min-w-[80px]">&nbsp;</td>
                       <td className="border border-slate-400 px-2 py-2 min-w-[70px]">&nbsp;</td>
-                      <td className="border border-slate-400 px-2 py-2 min-w-[75px]">&nbsp;</td>
+                      {isFinancialUser && <td className="border border-slate-400 px-2 py-2 min-w-[75px]">&nbsp;</td>}
                       <td className="border border-slate-400 px-2 py-2 min-w-[65px]">&nbsp;</td>
                       <td className="border border-slate-400 px-2 py-2 min-w-[100px]">&nbsp;</td>
                     </tr>

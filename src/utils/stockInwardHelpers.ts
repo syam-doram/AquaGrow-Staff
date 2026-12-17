@@ -73,7 +73,23 @@ export interface StagedInvoiceLine {
   taxBasis: 'inclusive' | 'exclusive';
   discountPercent: number;
   discountAmount: number;
+  staffFlaggedRateMismatch?: boolean;
+  staffCommercialNote?: string;
   remarks?: string;
+}
+
+const FINANCIAL_STAFF_ROLES = new Set([
+  'owner',
+  'super_admin',
+  'admin',
+  'finance_admin',
+  'accountant',
+  'finance',
+]);
+
+/** Returns true ONLY for Owner/Super Admin/Finance roles permitted to view or edit wholesale rates & discounts. */
+export function isFinancialStaffRole(role?: string): boolean {
+  return Boolean(role && FINANCIAL_STAFF_ROLES.has(role));
 }
 
 /** Filters Admin Product Master items cleanly by selected Company/Brand and Category. */
@@ -124,6 +140,7 @@ export function computeLineDifferenceWarnings(params: {
     hsnCode?: string;
     gstPercent: number;
     taxBasis: 'inclusive' | 'exclusive';
+    staffFlaggedRateMismatch?: boolean;
   };
   product?: CascadeProductItem | null;
   poItem?: {
@@ -137,8 +154,9 @@ export function computeLineDifferenceWarnings(params: {
     mrp?: number;
   } | null;
   cumulativeSubmittedForProduct?: number;
+  isFinancial?: boolean;
 }): string[] {
-  const { line, product, poItem, cumulativeSubmittedForProduct } = params;
+  const { line, product, poItem, cumulativeSubmittedForProduct, isFinancial = true } = params;
   const warnings: string[] = [];
 
   if (!poItem) {
@@ -150,6 +168,7 @@ export function computeLineDifferenceWarnings(params: {
       warnings.push(`EXCESS QTY: Cumulative ${totalThisProduct} exceeds remaining pending ${pending}`);
     }
     if (
+      isFinancial &&
       poItem.ratePerPackage != null &&
       line.wholesaleRatePerPackage != null &&
       Math.round(line.wholesaleRatePerPackage * 100) !== Math.round(poItem.ratePerPackage * 100)
@@ -157,14 +176,19 @@ export function computeLineDifferenceWarnings(params: {
       warnings.push(`RATE MISMATCH vs PO (₹${poItem.ratePerPackage} vs ₹${line.wholesaleRatePerPackage})`);
     }
     if (
+      isFinancial &&
       poItem.gstPercent != null &&
       Number(line.gstPercent) !== Number(poItem.gstPercent)
     ) {
       warnings.push(`GST % MISMATCH (${line.gstPercent}% vs PO ${poItem.gstPercent}%)`);
     }
-    if (poItem.taxBasis && line.taxBasis !== poItem.taxBasis) {
+    if (isFinancial && poItem.taxBasis && line.taxBasis !== poItem.taxBasis) {
       warnings.push(`TAX BASIS MISMATCH (${line.taxBasis} vs PO ${poItem.taxBasis})`);
     }
+  }
+
+  if (line.staffFlaggedRateMismatch) {
+    warnings.push('COMMERCIAL FLAG: Marked for Admin rate/bill verification');
   }
 
   if (product) {
