@@ -291,14 +291,15 @@ export default function SalesList() {
           ))}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-          <div className="relative lg:col-span-2">
+        <div className="staff-sales-filters">
+          <div className="relative staff-sales-search">
             <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
             <input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search Invoice#, customer name, phone, FRM…"
               data-testid="sales-search-input"
+              aria-label="Search invoices"
               className="w-full bg-white/5 border border-white/10 rounded-xl pl-9 pr-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500/60"
             />
           </div>
@@ -307,6 +308,7 @@ export default function SalesList() {
             value={farmerFilter}
             onChange={(e) => setFarmerFilter(e.target.value)}
             data-testid="sales-farmer-filter"
+            aria-label="Customer or farmer"
             className="bg-zinc-900 border border-white/10 rounded-xl px-2.5 py-2 text-xs text-white outline-none focus:border-emerald-500/60"
           >
             <option value="">All Customers / Farmers</option>
@@ -321,6 +323,7 @@ export default function SalesList() {
             value={cultureFilter}
             onChange={(e) => setCultureFilter(e.target.value)}
             data-testid="sales-culture-filter"
+            aria-label="Culture cycle"
             className="bg-zinc-900 border border-white/10 rounded-xl px-2.5 py-2 text-xs text-white outline-none focus:border-emerald-500/60"
           >
             <option value="">All Culture Cycles</option>
@@ -331,21 +334,23 @@ export default function SalesList() {
             ))}
           </select>
 
-          <div className="flex gap-1.5 items-center">
+          <div className="staff-sales-dates">
+            <label className="min-w-0"><span className="block text-xs text-zinc-500 mb-1">From date</span>
             <input
               type="date"
               value={fromDate}
               onChange={(e) => setFromDate(e.target.value)}
               className="w-full bg-white/5 border border-white/10 rounded-xl px-2 py-2 text-xs text-white"
-              title="From Date (IST)"
-            />
+              title="From Date (IST)" aria-label="From Date (IST)"
+            /></label>
+            <label className="min-w-0"><span className="block text-xs text-zinc-500 mb-1">To date</span>
             <input
               type="date"
               value={toDate}
               onChange={(e) => setToDate(e.target.value)}
               className="w-full bg-white/5 border border-white/10 rounded-xl px-2 py-2 text-xs text-white"
-              title="To Date (IST)"
-            />
+              title="To Date (IST)" aria-label="To Date (IST)"
+            /></label>
           </div>
         </div>
       </div>
@@ -364,12 +369,14 @@ export default function SalesList() {
         </div>
       ) : invoices.length === 0 ? (
         <div className="bg-white/4 border border-white/8 rounded-2xl p-12 text-center text-zinc-500 text-xs">
-          No bills match the selected filters.
+          <ReceiptText size={34} className="mx-auto mb-3 text-zinc-400" />
+          <p className="font-semibold text-base text-white">No invoices found</p>
+          <p className="mt-1">New sales will appear here. Try changing the filters.</p>
         </div>
       ) : (
         <div className="bg-white/4 border border-white/8 rounded-2xl overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-xs">
+            <table className="staff-sales-results w-full text-xs">
               <thead>
                 <tr className="border-b border-white/8 text-left text-zinc-400">
                   <th className="px-4 py-3">Invoice#</th>

@@ -66,13 +66,13 @@ const ProductList: React.FC = () => {
           </h1>
           <p className="text-zinc-500 text-sm mt-0.5">Approved selling rates set by owner</p>
         </div>
-        <button onClick={load} className="p-2 text-zinc-500 hover:text-white hover:bg-white/8 rounded-xl transition">
-          <RefreshCw size={16} />
+        <button onClick={load} className="flex items-center gap-2 px-4 py-2 border border-white/10 bg-white/4 text-zinc-500 hover:text-white hover:bg-white/8 rounded-xl transition">
+          <RefreshCw size={16} /> Refresh
         </button>
       </div>
 
       {/* Filters */}
-      <div className="flex flex-col sm:flex-row gap-3">
+      <div className="staff-product-filters bg-white/4 border border-white/8 rounded-2xl p-4">
         <div className="relative flex-1">
           <Search size={15} className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500" />
           <input
@@ -109,9 +109,14 @@ const ProductList: React.FC = () => {
           <Loader2 size={28} className="animate-spin text-emerald-400" />
         </div>
       ) : filtered.length === 0 ? (
-        <div className="text-center py-16 text-zinc-600">No products match your search</div>
+        <div className="staff-empty-state bg-white/4 border border-white/8 rounded-2xl">
+          <Package size={36} className="mx-auto text-zinc-400 mb-3" />
+          <h2 className="text-lg font-semibold text-white">{products.length ? 'No matching products' : 'No products available yet'}</h2>
+          <p className="text-sm text-zinc-500 mt-1">{products.length ? 'Try another search or category.' : 'Products and approved selling rates will appear after the owner adds them.'}</p>
+          {products.length > 0 && <button type="button" onClick={() => { setSearch(''); setCategory('All'); }} className="mt-4 px-4 py-2 rounded-xl bg-white/5 border border-white/10 text-sm font-medium">Clear filters</button>}
+        </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <div className="staff-product-grid">
           {filtered.map((p: any) => {
             const stockDisplay = formatAvailableStockDisplay(p);
             const expiredDisplay = formatExpiredStockDisplay(p);

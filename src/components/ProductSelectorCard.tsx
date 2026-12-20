@@ -236,12 +236,14 @@ export const ProductSelectorCard: React.FC<Props> = ({
 
       {/* Selected Line Items Responsive Table */}
       {items.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-white/10 py-6 text-center text-xs text-zinc-500">
-          Search and add products above. Default billing unit is sealed package (Qty = 1).
+        <div className="staff-empty-state rounded-xl border border-dashed border-white/10 text-center text-zinc-500">
+          <Package size={32} className="mx-auto mb-3 text-zinc-400" />
+          <p className="font-semibold text-base text-white">No products added</p>
+          <p className="mt-1 text-sm">Search above to add products to this bill. Default quantity: 1 package.</p>
         </div>
       ) : (
         <div className="border border-white/10 rounded-xl overflow-x-auto">
-          <table className="w-full text-xs text-left min-w-[780px]">
+          <table className="staff-cart-table w-full text-xs text-left min-w-[780px]">
             <thead className="bg-white/5 text-zinc-400 uppercase text-[10px]">
               <tr>
                 <th className="px-2.5 py-2">Product / Pack</th>
@@ -288,7 +290,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
                       data-testid={`line-item-${p.code}`}
                       className={err ? 'bg-red-500/8' : 'hover:bg-white/[0.02]'}
                     >
-                      <td className="px-2.5 py-2.5 align-top">
+                      <td data-label="Product / Pack" className="px-2.5 py-2.5 align-top">
                         <div className="font-semibold text-white">{p.name}</div>
                         <div className="text-[10px] text-zinc-400">
                           {p.code} · {packDesc}
@@ -300,19 +302,19 @@ export const ProductSelectorCard: React.FC<Props> = ({
                             : `${formatQtyNumber(qtyNum)} ${formatPackageLabel(packageUnit, qtyNum)}`}
                         </div>
                       </td>
-                      <td className="px-2 py-2.5 align-top text-zinc-300 whitespace-nowrap">
+                      <td data-label="Available stock" className="px-2 py-2.5 align-top text-zinc-300 whitespace-nowrap">
                         {stockDisplay.displayText}
                       </td>
-                      <td className="px-2 py-2.5 align-top text-right text-zinc-400 whitespace-nowrap">
+                      <td data-label="MRP" className="px-2 py-2.5 align-top text-right text-zinc-400 whitespace-nowrap">
                         {p.mrpPerPackagePaise ? fmtPaise(p.mrpPerPackagePaise) : p.mrp != null ? fmtRs(p.mrp) : '—'}
                       </td>
-                      <td className="px-2 py-2.5 align-top text-right whitespace-nowrap">
+                      <td data-label="Approved rate" className="px-2 py-2.5 align-top text-right whitespace-nowrap">
                         <div className="text-zinc-100 font-medium">
                           {fmtPaise(packageRatePaise)}/{packageUnit}
                         </div>
                         <div className="text-[10px] text-zinc-500">{taxBasisLabel}</div>
                       </td>
-                      <td className="px-2 py-2.5 align-top">
+                      <td data-label="Quantity & unit" className="px-2 py-2.5 align-top">
                         <div className="flex items-center gap-1">
                           <input
                             type="number"
@@ -337,7 +339,7 @@ export const ProductSelectorCard: React.FC<Props> = ({
                           </select>
                         </div>
                       </td>
-                      <td className="px-2 py-2.5 align-top">
+                      <td data-label="Additional discount" className="px-2 py-2.5 align-top">
                         {onUpdateDiscount ? (
                           <div className="flex items-center gap-1">
                             <select
@@ -373,19 +375,19 @@ export const ProductSelectorCard: React.FC<Props> = ({
                           <div className="text-[10px] text-amber-300 mt-0.5">-{fmtPaise(totalDiscLinePaise)}</div>
                         )}
                       </td>
-                      <td className="px-2 py-2.5 align-top text-right text-zinc-200 whitespace-nowrap">
+                      <td data-label="Final rate" className="px-2 py-2.5 align-top text-right text-zinc-200 whitespace-nowrap">
                         {fmtPaise(finalRatePaise)}
                       </td>
-                      <td className="px-2 py-2.5 align-top text-right text-zinc-400 whitespace-nowrap">
+                      <td data-label="GST" className="px-2 py-2.5 align-top text-right text-zinc-400 whitespace-nowrap">
                         {p.gstRate ?? 0}%
                       </td>
-                      <td
+                      <td data-label="Line total"
                         data-testid={`line-total-${p.code}`}
                         className="px-2 py-2.5 align-top text-right font-bold text-emerald-400 whitespace-nowrap"
                       >
                         {fmtPaise(finalLineTotalPaise)}
                       </td>
-                      <td className="px-2 py-2.5 align-top text-center">
+                      <td data-label="Remove item" className="px-2 py-2.5 align-top text-center">
                         <button
                           type="button"
                           onClick={() => onRemoveItem(idx)}

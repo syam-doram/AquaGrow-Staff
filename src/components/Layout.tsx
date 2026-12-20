@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useAuth, canStock, canBill, canClose, isManager, canOperateHarvests, canAccessBuyerPayments } from '../context/AuthContext';
 import {
@@ -33,6 +33,14 @@ const NAV_ITEMS: NavItem[] = [
   { path: '/statement',      labelKey: 'navStatement',        icon: FileText,        show: isManager },
 ];
 
+const NAV_GROUPS = [
+  { en: 'Workspace', te: 'కార్యస్థలం', paths: ['/'] },
+  { en: 'Sales & billing', te: 'అమ్మకాలు & బిల్లింగ్', paths: ['/invoice/cash', '/invoice/credit', '/sales-bills', '/credit', '/payments', '/day-close'] },
+  { en: 'Inventory', te: 'స్టాక్', paths: ['/products', '/stock-inward'] },
+  { en: 'Farmers & cultures', te: 'రైతులు & కల్చర్లు', paths: ['/farmers', '/cultures', '/statement'] },
+  { en: 'Harvest & buyers', te: 'హార్వెస్ట్ & బయ్యర్లు', paths: ['/harvests', '/buyers', '/buyer-payments'] },
+];
+
 const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { user, logout } = useAuth();
   const { lang, setLang, t } = useStaffI18n();
@@ -42,138 +50,90 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const role = user?.role || '';
   const visibleItems = NAV_ITEMS.filter(item => item.show(role, user));
   const initials = (user?.name ?? 'S').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
+  const activePath = (path: string) => location.pathname === path || (path !== '/' && location.pathname.startsWith(path + '/'));
 
-  const NavLinks = ({ onClick }: { onClick?: () => void }) => (
-    <nav className="flex flex-col gap-0.5">
-      {visibleItems.map(({ path, labelKey, icon: Icon }) => {
-        const active = location.pathname === path || (path !== '/' && location.pathname.startsWith(path));
+  useEffect(() => { setMobileOpen(false); }, [location.pathname]);
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape') setMobileOpen(false); };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [mobileOpen]);
+
+  const renderNav = () => (
+    <nav className="staff-navigation" aria-label={lang === 'te' ? 'ప్రధాన మెనూ' : 'Main navigation'}>
+      {NAV_GROUPS.map(group => {
+        const items = group.paths.flatMap(path => visibleItems.filter(item => item.path === path));
+        if (!items.length) return null;
         return (
-          <Link
-            key={path}
-            to={path}
-            onClick={onClick}
-            data-testid={`nav-link-${path.replace(/[^a-z0-9]/gi, '-').replace(/^-|-$/g, '') || 'dashboard'}`}
-            className={`flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all ${
-              active
-                ? 'bg-emerald-500 text-white shadow-md shadow-emerald-500/20'
-                : 'text-zinc-400 hover:text-white hover:bg-white/8'
-            }`}
-          >
-            <Icon size={17} className="shrink-0" />
-            <span className="truncate">{t(labelKey)}</span>
-            {active && <ChevronRight size={14} className="ml-auto shrink-0" />}
-          </Link>
+          <div key={group.en} className="staff-nav-group">
+            <p className="staff-nav-label">{lang === 'te' ? group.te : group.en}</p>
+            {items.map(({path, labelKey, icon: Icon}) => {
+              const active = activePath(path);
+              return (
+                <Link key={path} to={path} onClick={() => setMobileOpen(false)}
+                  aria-current={active ? 'page' : undefined}
+                  data-testid={`nav-link-${path.replace(/[^a-z0-9]/gi, '-').replace(/^-|-$/g, '') || 'dashboard'}`}
+                  className={`staff-nav-link${active ? ' is-active' : ''}`}>
+                  <Icon size={19} className="shrink-0" />
+                  <span>{t(labelKey)}</span>
+                  {active && <ChevronRight size={15} className="ml-auto shrink-0" />}
+                </Link>
+              );
+            })}
+          </div>
         );
       })}
     </nav>
   );
 
+  const renderBrand = () => (
+    <div className="staff-brand">
+      <div className="staff-brand-icon"><Fish size={23} /></div>
+      <div className="min-w-0">
+        <p className="staff-brand-name">{t('brandName')}</p>
+        <p className="staff-brand-sub">{t('brandSub')}</p>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="min-h-screen bg-zinc-950 text-zinc-100 flex">
-      {/* Desktop sidebar */}
-      <aside className="hidden lg:flex flex-col w-60 shrink-0 border-r border-white/8 bg-zinc-900 staff-no-print">
-        {/* Logo */}
-        <div className="flex items-center gap-3 px-5 py-5 border-b border-white/8">
-          <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-emerald-700 flex items-center justify-center shadow-md">
-            <Fish size={16} className="text-white" />
-          </div>
-          <div>
-            <p className="font-bold text-xs text-white leading-tight">{t('brandName')}</p>
-            <p className="text-[9px] text-emerald-400 uppercase tracking-widest mt-0.5">{t('brandSub')}</p>
-          </div>
-        </div>
-
-        {/* Nav */}
-        <div className="flex-1 px-3 py-4 overflow-y-auto">
-          <NavLinks />
-        </div>
-
-        {/* User card */}
-        <div className="p-3 border-t border-white/8">
-          <div className="flex items-center gap-2.5 px-3 py-2.5 bg-white/4 rounded-xl mb-1">
-            <div className="w-7 h-7 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xs font-bold shrink-0">
-              {initials}
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs font-semibold text-white truncate">{user?.name}</p>
-              <p className="text-[10px] text-zinc-500 truncate capitalize">{user?.role?.replace(/_/g, ' ')}</p>
-            </div>
-          </div>
-          <div className="flex gap-1.5 mb-2">
-            <button
-              type="button"
-              data-testid="lang-toggle-btn"
-              onClick={() => setLang(lang === 'en' ? 'te' : 'en')}
-              className="w-full flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs text-zinc-300 font-medium transition"
-            >
-              <Languages size={13} className="text-emerald-400" />
-              {lang === 'en' ? 'EN · తెలుగుకు మార్చండి' : 'TE · Switch to English'}
-            </button>
-          </div>
-          <button
-            onClick={logout}
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition font-medium"
-          >
-            <LogOut size={15} />
-            {t('signOut')}
+    <div className="staff-shell">
+      <header className="staff-mobile-header staff-no-print">
+        {renderBrand()}
+        <div className="flex items-center gap-2">
+          <button type="button" data-testid="mobile-lang-toggle-btn" className="staff-shell-button"
+            onClick={() => setLang(lang === 'en' ? 'te' : 'en')}>{lang === 'en' ? 'తెలుగు' : 'EN'}</button>
+          <button type="button" className="staff-shell-button" aria-label={mobileOpen ? 'Close navigation' : 'Open navigation'}
+            aria-expanded={mobileOpen} aria-controls="staff-sidebar" onClick={() => setMobileOpen(o => !o)}>
+            {mobileOpen ? <X size={22} /> : <Menu size={22} />}
           </button>
+        </div>
+      </header>
+
+      {mobileOpen && <button className="staff-mobile-backdrop staff-no-print" aria-label="Close navigation" onClick={() => setMobileOpen(false)} />}
+      <aside id="staff-sidebar" className={`staff-sidebar staff-no-print${mobileOpen ? ' is-open' : ''}`}>
+        {renderBrand()}
+        {renderNav()}
+        <div className="staff-sidebar-footer">
+          <div className="staff-user-card">
+            <div className="staff-avatar">{initials}</div>
+            <div className="min-w-0">
+              <p className="font-semibold truncate">{user?.name}</p>
+              <p className="staff-user-role capitalize truncate">{role.replace(/_/g, ' ')}</p>
+            </div>
+          </div>
+          <div className="staff-footer-actions">
+            <button type="button" data-testid="lang-toggle-btn" className="staff-shell-button"
+              onClick={() => setLang(lang === 'en' ? 'te' : 'en')}>
+              <Languages size={16} /> {lang === 'en' ? 'తెలుగు' : 'English'}
+            </button>
+            <button type="button" className="staff-shell-button" onClick={logout}><LogOut size={16} /> {t('signOut')}</button>
+          </div>
         </div>
       </aside>
-
-      {/* Mobile header */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 z-50 flex items-center justify-between px-4 py-3 bg-zinc-900 border-b border-white/8 staff-no-print">
-        <div className="flex items-center gap-2">
-          <div className="w-7 h-7 rounded-lg bg-emerald-600 flex items-center justify-center">
-            <Fish size={14} className="text-white" />
-          </div>
-          <span className="font-bold text-white text-xs truncate max-w-[190px]">{t('brandName')}</span>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            data-testid="mobile-lang-toggle-btn"
-            onClick={() => setLang(lang === 'en' ? 'te' : 'en')}
-            className="px-2 py-1 rounded-lg bg-white/5 border border-white/10 text-[11px] text-zinc-200 font-semibold"
-          >
-            {lang === 'en' ? 'తెలుగు' : 'EN'}
-          </button>
-          <button onClick={() => setMobileOpen(o => !o)} className="p-1.5 text-zinc-400 hover:text-white">
-            {mobileOpen ? <X size={20} /> : <Menu size={20} />}
-          </button>
-        </div>
-      </div>
-
-      {/* Mobile drawer */}
-      {mobileOpen && (
-        <div className="lg:hidden fixed inset-0 z-40 flex staff-no-print">
-          <div className="fixed inset-0 bg-black/60" onClick={() => setMobileOpen(false)} />
-          <div className="relative w-64 bg-zinc-900 h-full flex flex-col pt-14 shadow-2xl">
-            <div className="flex-1 px-3 py-4 overflow-y-auto">
-              <NavLinks onClick={() => setMobileOpen(false)} />
-            </div>
-            <div className="p-3 border-t border-white/8">
-              <div className="flex items-center gap-2.5 px-3 py-2 mb-1">
-                <div className="w-7 h-7 rounded-lg bg-emerald-600 flex items-center justify-center text-white text-xs font-bold">
-                  {initials}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white truncate">{user?.name}</p>
-                  <p className="text-[10px] text-zinc-500 capitalize">{user?.role?.replace(/_/g, ' ')}</p>
-                </div>
-              </div>
-              <button onClick={logout} className="w-full flex items-center gap-2 px-3 py-2 rounded-xl text-sm text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition">
-                <LogOut size={15} /> {t('signOut')}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Main content */}
-      <main className="flex-1 overflow-y-auto lg:pt-0 pt-14">
-        <div className="max-w-5xl mx-auto p-4 lg:p-6">
-          {children}
-        </div>
+      <main className="staff-workspace" id="staff-main">
+        <div className="staff-content">{children}</div>
       </main>
     </div>
   );

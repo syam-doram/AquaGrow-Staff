@@ -709,9 +709,10 @@ const CultureCycle: React.FC = () => {
       )}
 
       {!farmer && (
-        <div className="bg-white/4 border border-white/8 rounded-2xl p-10 text-center">
-          <Search size={36} className="text-zinc-700 mx-auto mb-3" />
-          <p className="text-zinc-500 text-sm">Search and select a farmer to view their culture cycles.</p>
+        <div className="staff-empty-state bg-white/4 border border-white/8 rounded-2xl">
+          <Sprout size={38} className="text-emerald-400 mx-auto mb-3" />
+          <h2 className="text-lg font-semibold text-white">Select a farmer to view cultures</h2>
+          <p className="text-zinc-500 text-sm mt-1">Search by name or phone above to view active cultures, previous cycles and sales.</p>
         </div>
       )}
 

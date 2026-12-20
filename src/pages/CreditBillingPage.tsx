@@ -353,7 +353,7 @@ export default function CreditBillingPage() {
   }
 
   return (
-    <div className="space-y-5 max-w-4xl">
+    <div className="space-y-5 staff-billing-page">
       {/* Header */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
@@ -388,7 +388,8 @@ export default function CreditBillingPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="staff-billing-grid">
+        <div className="staff-billing-entry space-y-4">
         {/* Farmer Selector & Eligibility Panel */}
         <div className="bg-white/4 border border-white/8 rounded-2xl p-4 space-y-3">
           <label className="text-xs font-semibold text-zinc-400 uppercase tracking-widest block">
@@ -613,6 +614,8 @@ export default function CreditBillingPage() {
           onRemoveItem={removeItem}
         />
 
+        </div>
+        <div className="staff-billing-checkout space-y-4">
         {/* Additional Discounts, Governance Check & Totals */}
         <DiscountGovernancePanel
           billingMode="credit"
@@ -634,7 +637,7 @@ export default function CreditBillingPage() {
 
         {/* Credit Summary & Optional Partial Payment */}
         <div className="bg-white/4 border border-white/8 rounded-2xl p-4 space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+          <div className="staff-payment-fields grid grid-cols-1 sm:grid-cols-3 gap-2.5">
             <div>
               <label className="text-[11px] text-zinc-400 block mb-1">{t('upfrontPaymentOptional')} (₹)</label>
               <input
@@ -731,6 +734,7 @@ export default function CreditBillingPage() {
               {submitting ? t('creatingBill') : t('createCreditBill')}
             </button>
           </div>
+        </div>
         </div>
       </form>
 

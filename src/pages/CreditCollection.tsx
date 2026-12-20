@@ -296,7 +296,7 @@ const CreditCollection: React.FC = () => {
   const needsRef = form.method === 'upi' || form.method === 'bank_transfer';
 
   return (
-    <div className="bg-zinc-950 text-zinc-100 min-h-screen space-y-6 pb-16 p-4 md:p-6">
+    <div className="space-y-6">
 
       {toast && <Toast toast={toast} onDismiss={() => setToast(null)} />}
 

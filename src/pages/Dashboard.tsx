@@ -138,13 +138,11 @@ export default function Dashboard() {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 staff-dashboard">
       {/* Header */}
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <p className="text-[11px] font-bold text-emerald-400 uppercase tracking-widest">
-            {t('brandName')} · {t('brandSub')}
-          </p>
+
           <h1 className="text-2xl font-bold text-white mt-0.5">
             {getGreeting()}, {user?.name?.split(' ')[0] ?? 'Staff'}
           </h1>
@@ -172,7 +170,7 @@ export default function Dashboard() {
       </div>
 
       {/* Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      <div className="staff-stat-grid">
         {[
           { label: "Today's Bills (IST)", value: todaySummary.count, icon: <FileText size={18} />, bg: 'bg-blue-500/10', accent: 'text-blue-400' },
           { label: "Today's Total Sales", value: fmtPaise(todaySummary.revenuePaise), icon: <IndianRupee size={18} />, bg: 'bg-emerald-500/10', accent: 'text-emerald-400' },
@@ -186,7 +184,7 @@ export default function Dashboard() {
             {loadingStats ? (
               <Loader2 size={16} className="animate-spin text-zinc-600 mb-1" />
             ) : (
-              <p className="text-lg font-bold text-white">{card.value}</p>
+              <p className="staff-stat-value text-white">{card.value}</p>
             )}
             <p className="text-xs text-zinc-500 mt-0.5">{card.label}</p>
           </div>
@@ -196,17 +194,18 @@ export default function Dashboard() {
       {/* Quick Actions */}
       <div>
         <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-widest mb-3">Quick Actions</h2>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="staff-quick-grid">
           {quickLinks.map((q) => (
             <Link
               key={q.path}
               to={q.path}
-              className="flex flex-col items-start gap-3 p-4 bg-white/4 border border-white/8 rounded-2xl hover:bg-white/8 hover:border-white/16 transition group"
+              className="staff-quick-link bg-white/4 border border-white/8 rounded-2xl hover:border-emerald-500/40 transition group"
             >
               <div className="w-10 h-10 rounded-xl bg-white/5 flex items-center justify-center group-hover:scale-105 transition-transform">
                 <span className={q.color}>{q.icon}</span>
               </div>
-              <span className="text-sm font-medium text-white leading-tight">{q.label}</span>
+              <span className="text-sm font-semibold text-white leading-tight flex-1">{q.label}</span>
+              <ArrowRight size={17} className="text-zinc-400 shrink-0" />
             </Link>
           ))}
         </div>
@@ -218,12 +217,12 @@ export default function Dashboard() {
           <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-widest">
             Today's Bills · {dashExtra.activeCultures} Active Cultures
           </h2>
-          <Link
+          {canBill(role) && <Link
             to="/sales-bills"
             className="flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300 transition-colors"
           >
             View all <ArrowRight size={12} />
-          </Link>
+          </Link>}
         </div>
 
         <div className="bg-white/4 border border-white/8 rounded-2xl overflow-hidden">
@@ -232,10 +231,14 @@ export default function Dashboard() {
               <Loader2 size={14} className="animate-spin" /> Loading…
             </div>
           ) : recentBills.length === 0 ? (
-            <div className="p-6 text-center text-zinc-500 text-sm">No bills created today yet.</div>
+            <div className="staff-empty-state text-center text-zinc-500">
+              <ReceiptText size={36} className="mx-auto text-zinc-400 mb-3" />
+              <p className="text-base font-semibold text-white">No bills created today</p>
+              {canBill(role) && <Link to="/invoice/cash" className="inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-xl bg-emerald-500 text-white font-semibold text-sm"> <Banknote size={16} /> {t('navCashBilling')}</Link>}
+            </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-xs">
+              <table className="staff-recent-table w-full text-xs">
                 <thead>
                   <tr className="border-b border-white/8 text-left text-zinc-500 uppercase">
                     <th className="px-4 py-3">Invoice#</th>
@@ -248,13 +251,13 @@ export default function Dashboard() {
                 <tbody className="divide-y divide-white/5">
                   {recentBills.map((b) => (
                     <tr key={b._id} className="hover:bg-white/3">
-                      <td className="px-4 py-3 font-mono text-emerald-400 font-semibold">{b.invoiceNumber}</td>
-                      <td className="px-4 py-3 text-white font-medium">
+                      <td data-label="Invoice" className="px-4 py-3 font-mono text-emerald-400 font-semibold">{b.invoiceNumber}</td>
+                      <td data-label="Customer / farmer" className="px-4 py-3 text-white font-medium">
                         {b.farmerSummary?.name || b.walkInCustomer?.name || 'Walk-in'}
                       </td>
-                      <td className="px-4 py-3 text-zinc-400">{fmtIstDateTime(b.createdAt)}</td>
-                      <td className="px-4 py-3 text-right text-white font-semibold">{fmtRs(b.totalAmount)}</td>
-                      <td className="px-4 py-3 text-zinc-300">{b.paymentMode || 'Cash'}</td>
+                      <td data-label="Time" className="px-4 py-3 text-zinc-400">{fmtIstDateTime(b.createdAt)}</td>
+                      <td data-label="Total" className="px-4 py-3 text-right text-white font-semibold">{fmtRs(b.totalAmount)}</td>
+                      <td data-label="Mode" className="px-4 py-3 text-zinc-300">{b.paymentMode || 'Cash'}</td>
                     </tr>
                   ))}
                 </tbody>

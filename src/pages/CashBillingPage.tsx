@@ -390,7 +390,7 @@ export default function CashBillingPage() {
   }
 
   return (
-    <div className="space-y-5 max-w-4xl">
+    <div className="space-y-5 staff-billing-page">
       {/* Header */}
       <div className="flex items-center justify-between gap-3 flex-wrap">
         <div>
@@ -432,7 +432,8 @@ export default function CashBillingPage() {
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="staff-billing-grid">
+        <div className="staff-billing-entry space-y-4">
         {/* Customer Type Card */}
         <div className="bg-white/4 border border-white/8 rounded-2xl p-4 space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -673,6 +674,8 @@ export default function CashBillingPage() {
           onRemoveItem={removeItem}
         />
 
+        </div>
+        <div className="staff-billing-checkout space-y-4">
         {/* Additional Discounts, Governance Check & Bottom Totals */}
         <DiscountGovernancePanel
           billingMode="cash"
@@ -698,7 +701,7 @@ export default function CashBillingPage() {
             <label className="text-xs font-semibold text-zinc-400 uppercase tracking-widest">
               {t('paymentMethod')}
             </label>
-            <div className="flex gap-2">
+            <div className="flex gap-2 flex-wrap">
               {([
                 { id: 'Cash' as const, label: 'Cash', icon: Banknote },
                 { id: 'UPI' as const, label: 'UPI', icon: Smartphone },
@@ -722,7 +725,7 @@ export default function CashBillingPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="staff-payment-fields grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             {payMethod !== 'Cash' && (
               <input
                 value={payReference}
@@ -776,6 +779,7 @@ export default function CashBillingPage() {
               {submitting ? t('creatingBill') : t('createCashBill')}
             </button>
           </div>
+        </div>
         </div>
       </form>
 
