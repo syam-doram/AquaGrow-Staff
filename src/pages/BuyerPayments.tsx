@@ -21,8 +21,14 @@ import {
 } from 'lucide-react';
 import { useAuth, hasStaffPermission } from '../context/AuthContext';
 import { useStaffI18n } from '../i18n/staffLabels';
+import { SearchableBuyerSelect } from '../components/SearchableBuyerSelect';
 import api from '../services/api';
 import { extractApiError, fmtIstDate, fmtIstDateTime, fmtPaise, todayIstKey } from '../utils/billingHelpers';
+import {
+  filterReceivablesForBuyer,
+  hasBuyerSelectionForTargets,
+  normalizeBuyerOptionsResponse,
+} from '../utils/buyerSelectionHelpers';
 
 interface BuyerOption {
   _id: string;
@@ -145,6 +151,8 @@ const BuyerPayments: React.FC = () => {
   const [payments, setPayments] = useState<StaffBuyerPaymentRow[]>([]);
   const [receivables, setReceivables] = useState<HarvestReceivableRow[]>([]);
   const [buyers, setBuyers] = useState<BuyerOption[]>([]);
+  const [buyersLoading, setBuyersLoading] = useState(false);
+  const [buyersError, setBuyersError] = useState<string | null>(null);
 
   const [q, setQ] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -179,11 +187,25 @@ const BuyerPayments: React.FC = () => {
   const [targets, setTargets] = useState<DraftTargetRow[]>([]);
   const [idemKey, setIdemKey] = useState('');
 
+  const loadBuyers = useCallback(async () => {
+    setBuyersLoading(true);
+    setBuyersError(null);
+    try {
+      const buyersRes = await api.get('/shop/buyers', { params: { isActive: 'true', limit: 200 } });
+      setBuyers(normalizeBuyerOptionsResponse(buyersRes.data) as BuyerOption[]);
+    } catch (err) {
+      setBuyers([]);
+      setBuyersError(extractApiError(err, 'Unable to load registered buyers'));
+    } finally {
+      setBuyersLoading(false);
+    }
+  }, []);
+
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const [dashRes, listRes, recRes, buyersRes] = await Promise.all([
+      const [dashResult, listResult, recResult, buyersResult] = await Promise.allSettled([
         api.get('/shop/buyer-payments/dashboard'),
         api.get('/shop/buyer-payments', {
           params: {
@@ -197,10 +219,22 @@ const BuyerPayments: React.FC = () => {
         api.get('/shop/buyer-payments/receivables', { params: { q: q.trim() || undefined } }),
         api.get('/shop/buyers', { params: { isActive: 'true', limit: 200 } }),
       ]);
-      setDashboard(dashRes.data);
-      setPayments(Array.isArray(listRes.data?.items) ? listRes.data.items : []);
-      setReceivables(Array.isArray(recRes.data?.items) ? recRes.data.items : []);
-      setBuyers(Array.isArray(buyersRes.data?.items) ? buyersRes.data.items : Array.isArray(buyersRes.data) ? buyersRes.data : []);
+      if (dashResult.status === 'fulfilled') setDashboard(dashResult.value.data);
+      if (listResult.status === 'fulfilled') {
+        setPayments(Array.isArray(listResult.value.data?.items) ? listResult.value.data.items : []);
+      } else {
+        setError(extractApiError(listResult.reason, 'Failed to load buyer payments'));
+      }
+      if (recResult.status === 'fulfilled') {
+        setReceivables(Array.isArray(recResult.value.data?.items) ? recResult.value.data.items : []);
+      }
+      if (buyersResult.status === 'fulfilled') {
+        setBuyers(normalizeBuyerOptionsResponse(buyersResult.value.data) as BuyerOption[]);
+        setBuyersError(null);
+      } else {
+        setBuyers([]);
+        setBuyersError(extractApiError(buyersResult.reason, 'Unable to load registered buyers'));
+      }
     } catch (err) {
       setError(extractApiError(err, 'Failed to load buyer payments'));
     } finally {
@@ -212,20 +246,37 @@ const BuyerPayments: React.FC = () => {
     loadAll();
   }, [loadAll]);
 
-  const matchingReceivables = useMemo(() => {
-    return receivables.filter((r) => {
-      if (buyerMode === 'registered') {
-        return buyerId ? String(r.buyerId || '') === buyerId : true;
-      }
-      if (externalBuyerMobile.trim()) {
-        return !r.buyerId && (!r.buyerMobile || r.buyerMobile.includes(externalBuyerMobile.trim()));
-      }
-      if (externalBuyerName.trim()) {
-        return !r.buyerId && r.buyerName.toLowerCase().includes(externalBuyerName.trim().toLowerCase());
-      }
-      return !r.buyerId;
-    });
-  }, [receivables, buyerMode, buyerId, externalBuyerMobile, externalBuyerName]);
+  const matchingReceivables = useMemo(
+    () =>
+      filterReceivablesForBuyer({
+        receivables,
+        buyerMode,
+        buyerId,
+        externalBuyerName,
+        externalBuyerMobile,
+      }),
+    [receivables, buyerMode, buyerId, externalBuyerName, externalBuyerMobile]
+  );
+
+  const canSelectTargets = hasBuyerSelectionForTargets({
+    buyerMode,
+    buyerId,
+    externalBuyerName,
+    externalBuyerMobile,
+  });
+
+  const historicalSelectedBuyer = useMemo(() => {
+    if (!buyerId || buyers.some((b) => b._id === buyerId)) return null;
+    const match = receivables.find((r) => String(r.buyerId || '') === buyerId);
+    if (!match) return null;
+    return {
+      _id: buyerId,
+      buyerCode: match.buyerCode,
+      buyerName: match.buyerName,
+      mobileNumber: match.buyerMobile,
+      isActive: false,
+    };
+  }, [buyerId, buyers, receivables]);
 
   const openRecordModal = (prefillRec?: HarvestReceivableRow) => {
     setError(null);
@@ -286,7 +337,7 @@ const BuyerPayments: React.FC = () => {
       ]);
     } else {
       setBuyerMode('registered');
-      setBuyerId(buyers[0]?._id || '');
+      setBuyerId('');
       setExternalBuyerName('');
       setExternalBuyerMobile('');
       setExternalBuyerCompany('');
@@ -341,6 +392,19 @@ const BuyerPayments: React.FC = () => {
         purpose: row.purpose,
         allocatedAmount: Number(row.allocatedAmount),
       }));
+
+    const hasUnrelatedTarget = cleanTargets.some(
+      (t) =>
+        !matchingReceivables.some(
+          (mr) =>
+            mr.harvestSettlementId === t.harvestSettlementId &&
+            (!t.buyerAllocationId || mr.buyerAllocationId === t.buyerAllocationId)
+        )
+    );
+    if (hasUnrelatedTarget) {
+      setError('Allocation targets must belong strictly to the selected buyer.');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -748,14 +812,25 @@ const BuyerPayments: React.FC = () => {
             <div className="flex gap-2">
               <button
                 type="button"
-                onClick={() => setBuyerMode('registered')}
+                onClick={() => {
+                  if (buyerMode !== 'registered') {
+                    setBuyerMode('registered');
+                    setTargets([]);
+                  }
+                }}
                 className={`flex-1 py-2 rounded-xl text-xs font-semibold border transition ${buyerMode === 'registered' ? 'bg-emerald-600/20 border-emerald-500/40 text-emerald-300' : 'bg-zinc-950 border-white/10 text-zinc-400'}`}
               >
                 Registered Buyer Master
               </button>
               <button
                 type="button"
-                onClick={() => setBuyerMode('external')}
+                onClick={() => {
+                  if (buyerMode !== 'external') {
+                    setBuyerMode('external');
+                    setBuyerId('');
+                    setTargets([]);
+                  }
+                }}
                 className={`flex-1 py-2 rounded-xl text-xs font-semibold border transition ${buyerMode === 'external' ? 'bg-amber-600/20 border-amber-500/40 text-amber-300' : 'bg-zinc-950 border-white/10 text-zinc-400'}`}
               >
                 External Farmer-Arranged Buyer
@@ -765,19 +840,23 @@ const BuyerPayments: React.FC = () => {
             {buyerMode === 'registered' ? (
               <div>
                 <label className="block text-[11px] text-zinc-400 mb-1">Registered Buyer *</label>
-                <select
+                <SearchableBuyerSelect
+                  buyers={buyers}
                   value={buyerId}
-                  onChange={(e) => setBuyerId(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-white/10 text-sm text-white"
-                  required
-                >
-                  <option value="">-- Select Buyer --</option>
-                  {buyers.map((b) => (
-                    <option key={b._id} value={b._id}>
-                      {b.buyerCode} — {b.buyerName} {b.companyName ? `(${b.companyName})` : ''} · {b.mobileNumber}
-                    </option>
-                  ))}
-                </select>
+                  onChange={(nextId) => {
+                    if (nextId !== buyerId) {
+                      setBuyerId(nextId);
+                      setTargets([]);
+                    }
+                  }}
+                  historicalBuyer={historicalSelectedBuyer}
+                  loading={buyersLoading}
+                  error={buyersError}
+                  onRetry={loadBuyers}
+                  allowClear
+                  placeholder="-- Search & Select Registered Buyer --"
+                  testId="staff-payment-buyer-select"
+                />
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -786,7 +865,21 @@ const BuyerPayments: React.FC = () => {
                   <input
                     type="text"
                     value={externalBuyerName}
-                    onChange={(e) => setExternalBuyerName(e.target.value)}
+                    onChange={(e) => {
+                      const nextName = e.target.value;
+                      setExternalBuyerName(nextName);
+                      const validKeys = new Set(
+                        filterReceivablesForBuyer({
+                          receivables,
+                          buyerMode: 'external',
+                          externalBuyerName: nextName,
+                          externalBuyerMobile,
+                        }).map((mr) => `${mr.harvestSettlementId}::${mr.buyerAllocationId}`)
+                      );
+                      setTargets((prev) =>
+                        prev.filter((t) => validKeys.has(`${t.harvestSettlementId}::${t.buyerAllocationId}`))
+                      );
+                    }}
                     placeholder="e.g. Ramesh Traders"
                     className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-white/10 text-sm text-white"
                     required
@@ -797,7 +890,21 @@ const BuyerPayments: React.FC = () => {
                   <input
                     type="text"
                     value={externalBuyerMobile}
-                    onChange={(e) => setExternalBuyerMobile(e.target.value)}
+                    onChange={(e) => {
+                      const nextMobile = e.target.value;
+                      setExternalBuyerMobile(nextMobile);
+                      const validKeys = new Set(
+                        filterReceivablesForBuyer({
+                          receivables,
+                          buyerMode: 'external',
+                          externalBuyerName,
+                          externalBuyerMobile: nextMobile,
+                        }).map((mr) => `${mr.harvestSettlementId}::${mr.buyerAllocationId}`)
+                      );
+                      setTargets((prev) =>
+                        prev.filter((t) => validKeys.has(`${t.harvestSettlementId}::${t.buyerAllocationId}`))
+                      );
+                    }}
                     placeholder="10-digit mobile"
                     className="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-white/10 text-sm text-white"
                   />
@@ -1001,22 +1108,35 @@ const BuyerPayments: React.FC = () => {
                 </div>
                 <button
                   type="button"
+                  disabled={!canSelectTargets || matchingReceivables.length === 0}
                   onClick={() =>
                     setTargets((prev) => [
                       ...prev,
                       {
                         harvestSettlementId: matchingReceivables[0]?.harvestSettlementId || '',
                         buyerAllocationId: matchingReceivables[0]?.buyerAllocationId || 'BA-01',
-                        purpose: receivingParty === 'FARMER' ? 'HARVEST_PROCEEDS' : 'HARVEST_PROCEEDS',
+                        purpose: 'HARVEST_PROCEEDS',
                         allocatedAmount: '',
                       },
                     ])
                   }
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 text-xs font-semibold"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600/20 text-emerald-300 text-xs font-semibold disabled:opacity-40 disabled:cursor-not-allowed"
                 >
                   <Plus size={12} /> Add Harvest Target
                 </button>
               </div>
+
+              {!canSelectTargets ? (
+                <p data-testid="staff-targets-select-buyer-hint" className="text-[11px] text-amber-300">
+                  {buyerMode === 'registered'
+                    ? 'Select a registered buyer first to see their eligible harvest obligations.'
+                    : 'Enter external buyer name or mobile number to match eligible harvest obligations.'}
+                </p>
+              ) : matchingReceivables.length === 0 ? (
+                <p data-testid="staff-targets-empty-hint" className="text-[11px] text-zinc-400">
+                  No matching harvest obligations for this buyer. Leave targets empty to record an Unallocated Advance.
+                </p>
+              ) : null}
 
               {targets.map((row, idx) => (
                 <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">

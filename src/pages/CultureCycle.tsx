@@ -1,5 +1,9 @@
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import api from "../services/api";
+import { FarmerCashAdvancePanel } from "../components/FarmerCashAdvancePanel";
+import { FarmerPurchaseHistoryPanel } from "../components/FarmerPurchaseHistoryPanel";
+import { StaffSaleReturnModal } from "../components/StaffSaleReturnModal";
+import { CultureFinalStatementButton } from "../components/CultureFinalStatementButton";
 import {
   Sprout, Search, AlertCircle, Loader2, X, CheckCircle2,
   ChevronDown, Eye, CalendarDays, Clock, AlertTriangle,
@@ -310,6 +314,7 @@ const CultureDetailModal: React.FC<DetailModalProps> = ({ culture, onClose }) =>
   const [data, setData] = useState<CultureSales | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [modalTab, setModalTab] = useState<'summary' | 'purchases' | 'advances' | 'returns' | 'statement'>('summary');
 
   const displayId = culture.cultureId || culture._id.slice(-6).toUpperCase();
 
@@ -338,7 +343,7 @@ const CultureDetailModal: React.FC<DetailModalProps> = ({ culture, onClose }) =>
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-      <div className="bg-zinc-900 border border-white/10 rounded-2xl p-6 w-full max-w-2xl shadow-2xl max-h-[90vh] flex flex-col">
+      <div className="bg-zinc-900 border border-white/10 rounded-2xl p-6 w-full max-w-4xl shadow-2xl max-h-[90vh] flex flex-col">
         <div className="flex items-center justify-between mb-4">
           <div>
             <h2 className="text-white font-bold text-lg">Culture Detail</h2>
@@ -370,7 +375,79 @@ const CultureDetailModal: React.FC<DetailModalProps> = ({ culture, onClose }) =>
             </div>
           )}
         </div>
+        <div className="flex flex-wrap gap-2 mb-3">
+          <button
+            type="button"
+            onClick={() => setModalTab('summary')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+              modalTab === 'summary'
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                : 'bg-white/5 text-zinc-400 border-white/10'
+            }`}
+          >
+            Invoice Summary
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalTab('purchases')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+              modalTab === 'purchases'
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                : 'bg-white/5 text-zinc-400 border-white/10'
+            }`}
+          >
+            Date-Wise Products &amp; PDF
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalTab('advances')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+              modalTab === 'advances'
+                ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                : 'bg-white/5 text-zinc-400 border-white/10'
+            }`}
+          >
+            Cash Advances
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalTab('returns')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+              modalTab === 'returns'
+                ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                : 'bg-white/5 text-zinc-400 border-white/10'
+            }`}
+          >
+            Product Returns
+          </button>
+          <button
+            type="button"
+            onClick={() => setModalTab('statement')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold border ${
+              modalTab === 'statement'
+                ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40'
+                : 'bg-white/5 text-zinc-400 border-white/10'
+            }`}
+          >
+            Final Statement PDF
+          </button>
+        </div>
         <div className="flex-1 overflow-auto">
+          {modalTab === 'purchases' ? (
+            <FarmerPurchaseHistoryPanel farmerId={culture.farmerId} fixedCultureId={culture._id} />
+          ) : modalTab === 'advances' ? (
+            <FarmerCashAdvancePanel farmerId={culture.farmerId} fixedCultureId={culture._id} />
+          ) : modalTab === 'returns' ? (
+            <StaffSaleReturnModal embedded farmerId={culture.farmerId} cultureId={culture._id} />
+          ) : modalTab === 'statement' ? (
+            <div className="space-y-3">
+              <CultureFinalStatementButton cultureId={culture._id} cultureCode={culture.cultureId} />
+              <p className="text-xs text-zinc-400">
+                Includes date-wise purchases (optional Cash bills), approved product returns, cash advances, repayments, harvest breakdown, and final net farmer credit reconciliation. Confidential wholesale/commission values are never included.
+              </p>
+            </div>
+          ) : (
+            <>
           {loading && (
             <div className="flex items-center justify-center gap-2 py-10 text-zinc-500 text-sm">
               <Loader2 size={16} className="animate-spin" /> Loading sales…
@@ -433,6 +510,8 @@ const CultureDetailModal: React.FC<DetailModalProps> = ({ culture, onClose }) =>
                   <p className="text-amber-400 font-bold text-sm">{fmtRs(data.totalOutstanding)}</p>
                 </div>
               </div>
+            </>
+          )}
             </>
           )}
         </div>

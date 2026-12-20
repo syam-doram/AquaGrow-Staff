@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle, Loader2, MapPin, Phone, Plus, Search, Users, X } from 'lucide-react';
+import { Banknote, CheckCircle, FileText, Loader2, MapPin, Phone, Plus, Search, Users, X } from 'lucide-react';
 import api from '../services/api';
+import { FarmerCashAdvancePanel } from '../components/FarmerCashAdvancePanel';
+import { FarmerPurchaseHistoryPanel } from '../components/FarmerPurchaseHistoryPanel';
 import { extractApiError } from '../utils/billingHelpers';
 
 interface ShopFarmerItem {
@@ -32,6 +34,8 @@ export default function FarmerRegister() {
   const [whatsappOptIn, setWhatsappOptIn] = useState(true);
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState('');
+  const [historyFarmer, setHistoryFarmer] = useState<ShopFarmerItem | null>(null);
+  const [advanceFarmer, setAdvanceFarmer] = useState<ShopFarmerItem | null>(null);
 
   const showSuccess = (msg: string) => {
     setToast(msg);
@@ -271,14 +275,81 @@ export default function FarmerRegister() {
                     )}
                   </div>
                 </div>
-                <div className="text-xs text-zinc-600 shrink-0">
-                  {f.createdAt ? new Date(f.createdAt).toLocaleDateString('en-IN') : ''}
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setHistoryFarmer(f)}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-emerald-500/20 border border-white/10 text-xs text-zinc-200 hover:text-emerald-300 transition"
+                  >
+                    <FileText size={12} /> Purchases
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setAdvanceFarmer(f)}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-white/8 hover:bg-amber-500/20 border border-white/10 text-xs text-zinc-200 hover:text-amber-300 transition"
+                  >
+                    <Banknote size={12} /> Advances
+                  </button>
+                  <div className="text-xs text-zinc-600 hidden sm:block">
+                    {f.createdAt ? new Date(f.createdAt).toLocaleDateString('en-IN') : ''}
+                  </div>
                 </div>
               </div>
             ))}
           </div>
         )}
       </div>
+
+      {historyFarmer && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-zinc-900 border border-white/10 rounded-2xl w-full max-w-4xl max-h-[90vh] flex flex-col p-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
+              <div>
+                <h2 className="text-white font-bold text-base">
+                  {historyFarmer.name} ({historyFarmer.farmerCode || historyFarmer.phoneNumber})
+                </h2>
+                <p className="text-xs text-zinc-400">{historyFarmer.village || 'Registered Customer / Farmer'}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryFarmer(null)}
+                className="text-zinc-400 hover:text-white p-1"
+                aria-label="Close purchase history"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto pr-1">
+              <FarmerPurchaseHistoryPanel farmerId={historyFarmer._id} farmerName={historyFarmer.name} />
+            </div>
+          </div>
+        </div>
+      )}
+      {advanceFarmer && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-zinc-900 border border-white/10 rounded-2xl w-full max-w-3xl max-h-[90vh] flex flex-col p-5 shadow-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3 mb-4">
+              <div>
+                <h2 className="text-white font-bold text-base">
+                  Cash Advances — {advanceFarmer.name} ({advanceFarmer.farmerCode || advanceFarmer.phoneNumber})
+                </h2>
+                <p className="text-xs text-zinc-400">Request working cash advance for Financial Admin approval</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAdvanceFarmer(null)}
+                className="text-zinc-400 hover:text-white p-1"
+                aria-label="Close cash advances"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto pr-1">
+              <FarmerCashAdvancePanel farmerId={advanceFarmer._id} farmerName={advanceFarmer.name} />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

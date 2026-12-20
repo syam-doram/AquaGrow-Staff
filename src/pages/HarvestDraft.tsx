@@ -25,7 +25,9 @@ import {
 } from 'lucide-react';
 import { useAuth, hasStaffPermission } from '../context/AuthContext';
 import { useStaffI18n } from '../i18n/staffLabels';
+import { SearchableBuyerSelect } from '../components/SearchableBuyerSelect';
 import api from '../services/api';
+import { normalizeBuyerOptionsResponse } from '../utils/buyerSelectionHelpers';
 
 type StatusTab =
   | 'upcoming'
@@ -276,12 +278,20 @@ const HarvestDraft: React.FC = () => {
   const [allFarmers, setAllFarmers] = useState<Farmer[]>([]);
   const [filterCultures, setFilterCultures] = useState<CultureOption[]>([]);
   const [buyers, setBuyers] = useState<BuyerOption[]>([]);
+  const [buyersLoading, setBuyersLoading] = useState(false);
+  const [buyersError, setBuyersError] = useState<string | null>(null);
   const [staffOptions, setStaffOptions] = useState<Array<{ _id: string; name: string; role: string }>>([]);
 
   // Initial Harvest Entry Modal state
   const [createOpen, setCreateOpen] = useState(false);
   const [initSaving, setInitSaving] = useState(false);
   const [initError, setInitError] = useState<string | null>(null);
+  const [initFarmerType, setInitFarmerType] = useState<'SHOP_FARMER' | 'OUTSIDE_FARMER'>('SHOP_FARMER');
+  const [outsideCustomers, setOutsideCustomers] = useState<any[]>([]);
+  const [initExternalFarmerId, setInitExternalFarmerId] = useState('');
+  const [initExtFarmerName, setInitExtFarmerName] = useState('');
+  const [initExtFarmerMobile, setInitExtFarmerMobile] = useState('');
+  const [initExtFarmerVillage, setInitExtFarmerVillage] = useState('');
   const [farmerQuery, setFarmerQuery] = useState('');
   const [farmersSearch, setFarmersSearch] = useState<Farmer[]>([]);
   const [farmersLoading, setFarmersLoading] = useState(false);
@@ -341,11 +351,22 @@ const HarvestDraft: React.FC = () => {
     setTimeout(() => setToast(null), 4000);
   };
 
+  const loadBuyers = useCallback(async () => {
+    setBuyersLoading(true);
+    setBuyersError(null);
+    try {
+      const res = await api.get('/shop/buyers', { params: { isActive: 'true', limit: 200 } });
+      setBuyers(normalizeBuyerOptionsResponse(res.data) as BuyerOption[]);
+    } catch (err: any) {
+      setBuyersError(err?.response?.data?.error || err?.message || 'Unable to load registered buyers');
+    } finally {
+      setBuyersLoading(false);
+    }
+  }, []);
+
   // Initial reference loads
   useEffect(() => {
-    api.get('/shop/buyers', { params: { isActive: 'true', limit: 200 } })
-      .then((res) => setBuyers(Array.isArray(res.data?.items) ? res.data.items : Array.isArray(res.data) ? res.data : []))
-      .catch(() => setBuyers([]));
+    void loadBuyers();
     api.get('/shop/farmers', { params: { limit: 200 } })
       .then((res) => setAllFarmers(Array.isArray(res.data?.items) ? res.data.items : Array.isArray(res.data) ? res.data : []))
       .catch(() => setAllFarmers([]));
@@ -435,6 +456,11 @@ const HarvestDraft: React.FC = () => {
   }, [farmerQuery]);
 
   const resetCreateForm = () => {
+    setInitFarmerType('SHOP_FARMER');
+    setInitExternalFarmerId('');
+    setInitExtFarmerName('');
+    setInitExtFarmerMobile('');
+    setInitExtFarmerVillage('');
     setSelectedFarmer(null);
     setFarmerQuery('');
     setInitCultureId('');
@@ -457,22 +483,50 @@ const HarvestDraft: React.FC = () => {
     setInitError(null);
   };
 
+  useEffect(() => {
+    if (!createOpen || initFarmerType !== 'OUTSIDE_FARMER') return;
+    api
+      .get('/harvests/outside-customers', { params: { limit: 100 } })
+      .then((res) => setOutsideCustomers(Array.isArray(res.data?.items) ? res.data.items : []))
+      .catch(() => setOutsideCustomers([]));
+  }, [createOpen, initFarmerType]);
+
   const handleCreateInitial = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedFarmer) { setInitError('Please search and select a Farmer.'); return; }
-    if (!initCultureId) { setInitError('Active Culture cycle is required.'); return; }
-    if (!initLocation.trim()) { setInitError('Harvest location is required.'); return; }
+    if (initFarmerType === 'SHOP_FARMER') {
+      if (!selectedFarmer) { setInitError('Please search and select a Shop Farmer.'); return; }
+      if (initCultures.length > 0 && !initCultureId) { setInitError('Please select an Active Culture cycle.'); return; }
+    } else {
+      if (!initExternalFarmerId && (!initExtFarmerName.trim() || !initExtFarmerMobile.trim() || !initExtFarmerVillage.trim())) {
+        setInitError('Enter outside farmer name, valid 10-digit mobile number, and village/location.');
+        return;
+      }
+    }
+    const resolvedLocation =
+      initLocation.trim() ||
+      (initFarmerType === 'OUTSIDE_FARMER' ? initExtFarmerVillage.trim() : '');
+    if (!resolvedLocation) { setInitError('Harvest location is required.'); return; }
 
     setInitSaving(true);
     setInitError(null);
     try {
       const useRegistered = initBuyerMode === 'registered' && initBuyerId;
       const { data } = await api.post('/harvests/operations', {
-        farmerId: selectedFarmer._id,
-        cultureId: initCultureId,
+        farmerType: initFarmerType,
+        ...(initFarmerType === 'SHOP_FARMER'
+          ? {
+              farmerId: selectedFarmer!._id,
+              ...(initCultureId ? { cultureId: initCultureId } : { allowWithoutCulture: true }),
+            }
+          : {
+              ...(initExternalFarmerId ? { externalFarmerId: initExternalFarmerId } : {}),
+              externalFarmerName: initExtFarmerName.trim(),
+              externalFarmerMobile: initExtFarmerMobile.trim(),
+              externalFarmerVillage: initExtFarmerVillage.trim(),
+            }),
         settlementType: initType,
         plannedHarvestDate: initPlannedDate,
-        harvestLocation: initLocation.trim(),
+        harvestLocation: resolvedLocation,
         harvestArrangementType: initArrangement,
         ...(useRegistered ? { buyerId: initBuyerId } : {}),
         ...(!useRegistered && initExtName.trim()
@@ -1177,8 +1231,17 @@ const HarvestDraft: React.FC = () => {
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="font-mono text-xs font-bold text-lime-400">{h.harvestReference}</p>
-                      <p className="text-sm font-bold text-white">{fName || 'Farmer'}</p>
-                      <p className="text-[11px] text-zinc-400">{cCode || 'Cycle'} · {h.settlementType === 'final' ? 'Final Harvest' : 'Parcel Harvest'}</p>
+                      <p className="text-sm font-bold text-white flex items-center gap-1.5 flex-wrap">
+                        {fName || h.externalFarmerName || 'Farmer'}
+                        {h.farmerType === 'OUTSIDE_FARMER' && (
+                          <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
+                            Outside Farmer
+                          </span>
+                        )}
+                      </p>
+                      <p className="text-[11px] text-zinc-400">
+                        {cCode || h.externalFarmerCode || (h.farmerType === 'OUTSIDE_FARMER' ? h.externalFarmerVillage || 'Harvest Service' : 'No Culture / Cash Farmer')} · {h.settlementType === 'final' ? 'Final Harvest' : 'Parcel Harvest'}
+                      </p>
                     </div>
                     <span className={`px-2 py-0.5 rounded-full text-[10px] font-semibold border ${meta.cls}`}>{meta.label}</span>
                   </div>
@@ -1235,8 +1298,17 @@ const HarvestDraft: React.FC = () => {
                         <p className="text-[11px] text-zinc-400">{h.settlementType === 'final' ? 'Final Harvest' : 'Parcel Harvest'}</p>
                       </td>
                       <td className="p-3">
-                        <p className="font-semibold text-white">{fName || 'Farmer'}</p>
-                        <p className="font-mono text-[11px] text-zinc-400">{cCode || '—'}</p>
+                        <p className="font-semibold text-white flex items-center gap-1.5 flex-wrap">
+                          {fName || h.externalFarmerName || 'Farmer'}
+                          {h.farmerType === 'OUTSIDE_FARMER' && (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-semibold">
+                              Outside
+                            </span>
+                          )}
+                        </p>
+                        <p className="font-mono text-[11px] text-zinc-400">
+                          {cCode || h.externalFarmerCode || (h.farmerType === 'OUTSIDE_FARMER' ? `${h.externalFarmerMobile || ''} · ${h.externalFarmerVillage || ''}` : 'Standalone Farmer')}
+                        </p>
                       </td>
                       <td className="p-3 whitespace-nowrap">
                         <p className="text-zinc-200">{fmtDateDMY(h.actualHarvestDate || h.plannedHarvestDate || h.harvestDate)}</p>
@@ -1314,64 +1386,168 @@ const HarvestDraft: React.FC = () => {
             )}
 
             <form onSubmit={handleCreateInitial} className="space-y-4 text-xs">
-              {/* Farmer Picker */}
-              <div ref={dropdownRef} className="relative">
-                <label className="block text-zinc-300 font-semibold mb-1">Farmer *</label>
-                {selectedFarmer ? (
-                  <div className="flex items-center justify-between bg-white/5 border border-emerald-500/40 rounded-xl px-3 py-2">
-                    <span className="text-white font-semibold">{selectedFarmer.name} ({selectedFarmer.farmerCode || selectedFarmer.phoneNumber})</span>
-                    <button type="button" onClick={() => { setSelectedFarmer(null); setFarmerQuery(''); }} className="text-zinc-400 hover:text-rose-400"><X size={14} /></button>
-                  </div>
-                ) : (
-                  <>
-                    <input
-                      value={farmerQuery}
-                      onChange={(e) => setFarmerQuery(e.target.value)}
-                      data-testid="init-farmer-search"
-                      placeholder="Search farmer name, phone or FRM code..."
-                      className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
-                    />
-                    {farmersLoading && <Loader2 size={14} className="animate-spin text-zinc-400 mt-1" />}
-                    {showDropdown && farmersSearch.length > 0 && (
-                      <div className="absolute z-30 w-full mt-1 bg-zinc-800 border border-white/10 rounded-xl shadow-xl max-h-48 overflow-y-auto">
-                        {farmersSearch.map((f) => (
-                          <button
-                            key={f._id}
-                            type="button"
-                            onClick={() => {
-                              setSelectedFarmer(f);
-                              setInitLocation(f.village || '');
-                              setShowDropdown(false);
-                            }}
-                            className="w-full text-left px-3 py-2 hover:bg-white/10 flex justify-between text-xs text-white"
-                          >
-                            <span>{f.name}</span>
-                            <span className="text-zinc-400">{f.farmerCode || f.phoneNumber}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                )}
+              {/* Farmer Type Switch (Shop Farmer vs Outside Harvest-Only Farmer) */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  data-testid="init-farmer-type-shop"
+                  onClick={() => setInitFarmerType('SHOP_FARMER')}
+                  className={`py-2 px-3 rounded-xl border text-xs font-semibold transition ${
+                    initFarmerType === 'SHOP_FARMER'
+                      ? 'bg-emerald-600/20 border-emerald-500/50 text-emerald-300'
+                      : 'bg-zinc-950 border-white/10 text-zinc-400'
+                  }`}
+                >
+                  Shop Farmer (Existing / Cash or Credit)
+                </button>
+                <button
+                  type="button"
+                  data-testid="init-farmer-type-outside"
+                  onClick={() => setInitFarmerType('OUTSIDE_FARMER')}
+                  className={`py-2 px-3 rounded-xl border text-xs font-semibold transition ${
+                    initFarmerType === 'OUTSIDE_FARMER'
+                      ? 'bg-amber-600/20 border-amber-500/50 text-amber-300'
+                      : 'bg-zinc-950 border-white/10 text-zinc-400'
+                  }`}
+                >
+                  Outside Farmer (Harvest Only · No Credit)
+                </button>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-zinc-300 font-semibold mb-1">Active Culture *</label>
-                  <select
-                    value={initCultureId}
-                    onChange={(e) => setInitCultureId(e.target.value)}
-                    disabled={!selectedFarmer}
-                    data-testid="init-culture-select"
-                    className="w-full bg-zinc-950 border border-white/10 rounded-xl px-3 py-2.5 text-white"
-                    required
-                  >
-                    <option value="">-- Select Active Culture --</option>
-                    {initCultures.map((c) => (
-                      <option key={c._id} value={c._id}>{c.cultureId} ({c.cropType || 'Vannamei'})</option>
-                    ))}
-                  </select>
+              {initFarmerType === 'SHOP_FARMER' ? (
+                <>
+                  {/* Shop Farmer Picker */}
+                  <div ref={dropdownRef} className="relative">
+                    <label className="block text-zinc-300 font-semibold mb-1">Shop Farmer *</label>
+                    {selectedFarmer ? (
+                      <div className="flex items-center justify-between bg-white/5 border border-emerald-500/40 rounded-xl px-3 py-2">
+                        <span className="text-white font-semibold">{selectedFarmer.name} ({selectedFarmer.farmerCode || selectedFarmer.phoneNumber})</span>
+                        <button type="button" onClick={() => { setSelectedFarmer(null); setFarmerQuery(''); }} className="text-zinc-400 hover:text-rose-400"><X size={14} /></button>
+                      </div>
+                    ) : (
+                      <>
+                        <input
+                          value={farmerQuery}
+                          onChange={(e) => setFarmerQuery(e.target.value)}
+                          data-testid="init-farmer-search"
+                          placeholder="Search farmer name, phone or FRM code..."
+                          className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-emerald-500"
+                        />
+                        {farmersLoading && <Loader2 size={14} className="animate-spin text-zinc-400 mt-1" />}
+                        {showDropdown && farmersSearch.length > 0 && (
+                          <div className="absolute z-30 w-full mt-1 bg-zinc-800 border border-white/10 rounded-xl shadow-xl max-h-48 overflow-y-auto">
+                            {farmersSearch.map((f) => (
+                              <button
+                                key={f._id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedFarmer(f);
+                                  setInitLocation(f.village || '');
+                                  setShowDropdown(false);
+                                }}
+                                className="w-full text-left px-3 py-2 hover:bg-white/10 flex justify-between text-xs text-white"
+                              >
+                                <span>{f.name}</span>
+                                <span className="text-zinc-400">{f.farmerCode || f.phoneNumber}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+
+                  <div>
+                    <label className="block text-zinc-300 font-semibold mb-1">
+                      Active Culture {initCultures.length > 0 ? '*' : '(Optional for non-credit farmer)'}
+                    </label>
+                    <select
+                      value={initCultureId}
+                      onChange={(e) => setInitCultureId(e.target.value)}
+                      disabled={!selectedFarmer || initCultures.length === 0}
+                      data-testid="init-culture-select"
+                      className="w-full bg-zinc-950 border border-white/10 rounded-xl px-3 py-2.5 text-white disabled:opacity-60"
+                      required={initCultures.length > 0}
+                    >
+                      <option value="">
+                        {!selectedFarmer
+                          ? '-- Select Shop Farmer First --'
+                          : initCultures.length === 0
+                            ? 'No active culture — Standalone Harvest (Cash / No-Credit)'
+                            : '-- Select Active Culture --'}
+                      </option>
+                      {initCultures.map((c) => (
+                        <option key={c._id} value={c._id}>{c.cultureId} ({c.cropType || 'Vannamei'})</option>
+                      ))}
+                    </select>
+                  </div>
+                </>
+              ) : (
+                <div className="rounded-xl bg-amber-500/8 border border-amber-500/25 p-3 space-y-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold text-amber-300 uppercase">
+                      Outside Farmer Identity (No Credit Account or Culture Required)
+                    </span>
+                    {outsideCustomers.length > 0 && (
+                      <select
+                        value={initExternalFarmerId}
+                        onChange={(e) => {
+                          const id = e.target.value;
+                          setInitExternalFarmerId(id);
+                          const hit = outsideCustomers.find((c) => String(c._id) === id);
+                          if (hit) {
+                            setInitExtFarmerName(hit.name || '');
+                            setInitExtFarmerMobile(hit.mobileNumber || '');
+                            setInitExtFarmerVillage(hit.village || '');
+                            if (!initLocation.trim() && hit.village) setInitLocation(hit.village);
+                          }
+                        }}
+                        data-testid="init-outside-existing-select"
+                        className="bg-zinc-950 border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white"
+                      >
+                        <option value="">+ New Outside Farmer (or select existing)</option>
+                        {outsideCustomers.map((c) => (
+                          <option key={c._id} value={c._id}>
+                            {c.customerCode} — {c.name} ({c.mobileNumber} · {c.village})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <input
+                      data-testid="init-outside-name"
+                      value={initExtFarmerName}
+                      onChange={(e) => { setInitExtFarmerName(e.target.value); if (initExternalFarmerId) setInitExternalFarmerId(''); }}
+                      placeholder="Outside Farmer Name *"
+                      className="bg-zinc-950 border border-white/10 rounded-xl px-3 py-2 text-white"
+                      required={initFarmerType === 'OUTSIDE_FARMER'}
+                    />
+                    <input
+                      data-testid="init-outside-mobile"
+                      value={initExtFarmerMobile}
+                      onChange={(e) => { setInitExtFarmerMobile(e.target.value); if (initExternalFarmerId) setInitExternalFarmerId(''); }}
+                      placeholder="10-digit Mobile *"
+                      className="bg-zinc-950 border border-white/10 rounded-xl px-3 py-2 text-white"
+                      required={initFarmerType === 'OUTSIDE_FARMER'}
+                    />
+                    <input
+                      data-testid="init-outside-village"
+                      value={initExtFarmerVillage}
+                      onChange={(e) => {
+                        setInitExtFarmerVillage(e.target.value);
+                        if (!initLocation) setInitLocation(e.target.value);
+                      }}
+                      placeholder="Village / Location *"
+                      className="bg-zinc-950 border border-white/10 rounded-xl px-3 py-2 text-white"
+                      required={initFarmerType === 'OUTSIDE_FARMER'}
+                    />
+                  </div>
                 </div>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {initFarmerType === 'OUTSIDE_FARMER' ? null : null}
                 <div>
                   <label className="block text-zinc-300 font-semibold mb-1">Harvest Type *</label>
                   <select
@@ -1448,12 +1624,17 @@ const HarvestDraft: React.FC = () => {
                   )}
                 </div>
                 {initBuyerMode === 'registered' ? (
-                  <select value={initBuyerId} onChange={(e) => setInitBuyerId(e.target.value)} className="w-full bg-zinc-950 border border-white/10 rounded-xl px-3 py-2 text-white">
-                    <option value="">-- Optional Registered Buyer --</option>
-                    {buyers.map((b) => (
-                      <option key={b._id} value={b._id}>{b.buyerCode} — {b.buyerName} ({b.location || b.mobileNumber})</option>
-                    ))}
-                  </select>
+                  <SearchableBuyerSelect
+                    buyers={buyers}
+                    value={initBuyerId}
+                    onChange={(id) => setInitBuyerId(id)}
+                    loading={buyersLoading}
+                    error={buyersError}
+                    onRetry={loadBuyers}
+                    allowClear
+                    placeholder="-- Optional Registered Buyer (Search) --"
+                    testId="init-buyer-select"
+                  />
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <input value={initExtName} onChange={(e) => setInitExtName(e.target.value)} placeholder="External Buyer Name (Optional)" className="bg-white/5 border border-white/10 rounded-lg px-2.5 py-2 text-white" />
@@ -1700,17 +1881,46 @@ const HarvestDraft: React.FC = () => {
                                   </div>
                                 )}
                               </div>
-                              {alloc.buyerMode === 'registered' ? (
-                                <select
-                                  data-testid={`buyer-alloc-select-${aIdx}`}
-                                  value={alloc.buyerId}
-                                  onChange={(e) => updateAlloc({ buyerId: e.target.value })}
-                                  className="w-full bg-zinc-950 border border-white/10 rounded-lg px-2.5 py-2 text-white"
-                                >
-                                  <option value="">-- Select Registered Buyer --</option>
-                                  {buyers.map((b) => <option key={b._id} value={b._id}>{b.buyerCode} — {b.buyerName} ({b.location || b.mobileNumber})</option>)}
-                                </select>
-                              ) : (
+                              {alloc.buyerMode === 'registered' ? (() => {
+                                const savedAlloc = Array.isArray(activeHarvest?.buyerAllocations)
+                                  ? activeHarvest.buyerAllocations.find(
+                                      (x: any) => String(x?.allocationId || '') === String(alloc.allocationId || '')
+                                    ) || activeHarvest.buyerAllocations[aIdx]
+                                  : null;
+                                const savedBuyerObj =
+                                  savedAlloc?.buyerId && typeof savedAlloc.buyerId === 'object'
+                                    ? savedAlloc.buyerId
+                                    : null;
+                                const historicalBuyer = alloc.buyerId
+                                  ? {
+                                      _id: String(alloc.buyerId),
+                                      buyerCode: savedBuyerObj?.buyerCode || savedAlloc?.buyerCodeSnapshot,
+                                      buyerName:
+                                        savedBuyerObj?.buyerName ||
+                                        savedAlloc?.buyerName ||
+                                        'Saved Registered Buyer',
+                                      companyName:
+                                        savedBuyerObj?.companyName || savedAlloc?.buyerCompanyNameSnapshot,
+                                      mobileNumber: savedBuyerObj?.mobileNumber || savedAlloc?.buyerPhone,
+                                      location: savedBuyerObj?.location || savedAlloc?.buyerLocationSnapshot,
+                                      isActive: savedBuyerObj?.isActive ?? false,
+                                    }
+                                  : null;
+                                return (
+                                  <SearchableBuyerSelect
+                                    buyers={buyers}
+                                    value={alloc.buyerId}
+                                    onChange={(id) => updateAlloc({ buyerId: id })}
+                                    historicalBuyer={historicalBuyer}
+                                    loading={buyersLoading}
+                                    error={buyersError}
+                                    onRetry={loadBuyers}
+                                    allowClear
+                                    placeholder="-- Search Registered Buyer --"
+                                    testId={`buyer-alloc-select-${aIdx}`}
+                                  />
+                                );
+                              })() : (
                                 <input
                                   data-testid={`buyer-alloc-ext-name-${aIdx}`}
                                   value={alloc.externalBuyerName}

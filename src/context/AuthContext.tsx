@@ -32,14 +32,14 @@ export const canClose   = (role: string) => ['shop_manager', 'owner', 'operation
 export const isManager  = (role: string) => ['shop_manager', 'owner', 'operations_admin', 'inventory_admin', 'sales_admin'].includes(role);
 
 const FALLBACK_STAFF_PERMS: Record<string, string[]> = {
-  owner: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel', 'buyer_payments:view', 'buyer_payments:create', 'buyer_payments:verify', 'buyer_payments:reject', 'buyer_payments:allocate', 'buyer_payments:reverse'],
-  super_admin: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel', 'buyer_payments:view', 'buyer_payments:create', 'buyer_payments:verify', 'buyer_payments:reject', 'buyer_payments:allocate', 'buyer_payments:reverse'],
-  operations_admin: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel', 'buyer_payments:view', 'buyer_payments:create'],
-  shop_manager: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'buyer_payments:view', 'buyer_payments:create'],
-  sales_admin: ['harvests:view', 'harvests:review', 'buyer_payments:view', 'buyer_payments:create'],
+  owner: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel', 'buyer_payments:view', 'buyer_payments:create', 'buyer_payments:verify', 'buyer_payments:reject', 'buyer_payments:allocate', 'buyer_payments:reverse', 'farmers:advances:request', 'farmers:advances:approve', 'farmers:advances:reverse', 'sales:return:request', 'sales:return:approve'],
+  super_admin: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel', 'buyer_payments:view', 'buyer_payments:create', 'buyer_payments:verify', 'buyer_payments:reject', 'buyer_payments:allocate', 'buyer_payments:reverse', 'farmers:advances:request', 'farmers:advances:approve', 'farmers:advances:reverse', 'sales:return:request', 'sales:return:approve'],
+  operations_admin: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'harvests:review', 'harvests:approve', 'harvests:cancel', 'buyer_payments:view', 'buyer_payments:create', 'farmers:advances:request', 'sales:return:request'],
+  shop_manager: ['harvests:view', 'harvests:create', 'harvests:update', 'harvests:submit', 'harvests:assign', 'buyer_payments:view', 'buyer_payments:create', 'farmers:advances:request', 'sales:return:request'],
+  sales_admin: ['harvests:view', 'harvests:review', 'buyer_payments:view', 'buyer_payments:create', 'farmers:advances:request', 'sales:return:request'],
   inventory_admin: ['harvests:view', 'harvests:review', 'buyer_payments:view'],
-  finance_admin: ['harvests:view', 'harvests:review', 'buyer_payments:view', 'buyer_payments:create', 'buyer_payments:verify', 'buyer_payments:reject', 'buyer_payments:allocate', 'buyer_payments:reverse'],
-  billing_staff: ['harvests:view', 'buyer_payments:view', 'buyer_payments:create'],
+  finance_admin: ['harvests:view', 'harvests:review', 'buyer_payments:view', 'buyer_payments:create', 'buyer_payments:verify', 'buyer_payments:reject', 'buyer_payments:allocate', 'buyer_payments:reverse', 'farmers:advances:request', 'farmers:advances:approve', 'farmers:advances:reverse', 'sales:return:request', 'sales:return:approve'],
+  billing_staff: ['harvests:view', 'buyer_payments:view', 'buyer_payments:create', 'farmers:advances:request', 'sales:return:request'],
   stock_staff: ['harvests:view'],
 };
 

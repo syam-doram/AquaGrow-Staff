@@ -6,6 +6,7 @@ import {
   Loader2,
   ReceiptText,
   RefreshCw,
+  RotateCcw,
   Search,
   X,
 } from 'lucide-react';
@@ -19,6 +20,7 @@ import {
   generateIdempotencyKey,
 } from '../utils/billingHelpers';
 import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
+import { StaffSaleReturnModal } from '../components/StaffSaleReturnModal';
 
 interface SaleRow {
   _id: string;
@@ -83,6 +85,7 @@ export default function SalesList() {
 
   // Modals
   const [receiptInvoiceId, setReceiptInvoiceId] = useState<string | null>(null);
+  const [returnInvoiceId, setReturnInvoiceId] = useState<string | null>(null);
   const [payTarget, setPayTarget] = useState<SaleRow | null>(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState<'Cash' | 'UPI' | 'Bank'>('Cash');
@@ -436,6 +439,15 @@ export default function SalesList() {
                           >
                             <FileText size={12} /> PDF / WA
                           </button>
+                          {inv.status !== 'cancelled' && (
+                            <button
+                              type="button"
+                              onClick={() => setReturnInvoiceId(inv._id)}
+                              className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-[11px] flex items-center gap-1"
+                            >
+                              <RotateCcw size={12} /> Return
+                            </button>
+                          )}
                           {bal > 0 && inv.status !== 'cancelled' && (
                             <button
                               type="button"
@@ -459,6 +471,15 @@ export default function SalesList() {
       {/* Invoice Receipt / PDF / WhatsApp Modal */}
       {receiptInvoiceId && (
         <InvoiceReceiptModal invoiceId={receiptInvoiceId} onClose={() => setReceiptInvoiceId(null)} />
+      )}
+
+      {/* Staff Return Request Modal */}
+      {returnInvoiceId && (
+        <StaffSaleReturnModal
+          invoiceId={returnInvoiceId}
+          onClose={() => setReturnInvoiceId(null)}
+          onSubmitted={() => void loadMeta()}
+        />
       )}
 
       {/* Collect Payment Modal */}

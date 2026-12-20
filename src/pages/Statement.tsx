@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AlertCircle, FileText, Loader2, Search, X } from 'lucide-react';
 import api from '../services/api';
+import { FarmerPurchaseHistoryPanel } from '../components/FarmerPurchaseHistoryPanel';
 import { extractApiError, fmtIstDate, fmtRs } from '../utils/billingHelpers';
 
 interface ShopFarmer {
@@ -275,30 +276,15 @@ export default function Statement() {
                 ))}
               </div>
             )
-          ) : purchases.length === 0 ? (
-            <p className="text-center text-zinc-500 py-8 text-sm">No purchase invoices in this period.</p>
+          ) : selectedFarmer ? (
+            <FarmerPurchaseHistoryPanel
+              farmerId={selectedFarmer._id}
+              farmerName={selectedFarmer.name}
+              initialFrom={from}
+              initialTo={to}
+            />
           ) : (
-            <div className="space-y-2">
-              {purchases.map((inv: any) => (
-                <div
-                  key={inv._id}
-                  className="bg-white/4 border border-white/8 rounded-xl px-4 py-3 flex items-center justify-between gap-3"
-                >
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-emerald-400">{inv.invoiceNumber}</span>
-                      <span className="text-[10px] px-1.5 py-0.5 rounded bg-white/10 text-zinc-300">
-                        {inv.paymentMode}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-zinc-400 mt-0.5">
-                      {fmtIstDate(inv.createdAt)} · {(inv.items || []).map((it: any) => `${it.productName} x${it.quantity}`).join(', ')}
-                    </p>
-                  </div>
-                  <div className="text-sm font-bold text-white">{fmtRs(inv.totalAmount)}</div>
-                </div>
-              ))}
-            </div>
+            <p className="text-center text-zinc-500 py-8 text-sm">Select a farmer first.</p>
           )}
         </div>
       )}
