@@ -61,7 +61,7 @@ export default function CashBillingPage() {
   const [newName, setNewName] = useState('');
   const [newPhone, setNewPhone] = useState('');
   const [newAddress, setNewAddress] = useState('');
-  const [newWhatsappOptIn, setNewWhatsappOptIn] = useState(true);
+  const [newWhatsappOptIn, setNewWhatsappOptIn] = useState(false);
   const [savingCustomer, setSavingCustomer] = useState(false);
 
   // Existing Customer search
@@ -173,9 +173,11 @@ export default function CashBillingPage() {
         village: newAddress.trim(),
         customerCategory: 'cash_customer',
         whatsappOptIn: newWhatsappOptIn,
+        whatsappLifecycleOptIn: newWhatsappOptIn,
       });
       const created: CustomerRecord = res.data;
       setSelectedCustomer(created);
+      setNewWhatsappOptIn(false);
       setCustomerResults((prev) => [created, ...prev.filter((c) => c._id !== created._id)]);
       setWhatsappOptIn(Boolean(created.whatsappOptIn));
       setInfoNotice(`Customer "${created.name}" (${created.farmerCode || created.phoneNumber}) saved for cash billing.`);
@@ -484,7 +486,7 @@ export default function CashBillingPage() {
                 />
                 <input
                   value={newPhone}
-                  onChange={(e) => setNewPhone(e.target.value)}
+                  onChange={(e) => { setNewPhone(e.target.value); setNewWhatsappOptIn(false); }}
                   placeholder={`${t('mobileNumber')} (10 digits) *`}
                   maxLength={10}
                   data-testid="new-customer-phone"
@@ -506,7 +508,7 @@ export default function CashBillingPage() {
                     onChange={(e) => setNewWhatsappOptIn(e.target.checked)}
                     className="accent-emerald-500"
                   />
-                  {t('whatsappOptInLabel')}
+                  {t('accountWhatsappOptInLabel')}
                 </label>
                 <button
                   type="button"

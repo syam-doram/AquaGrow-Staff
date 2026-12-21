@@ -31,7 +31,7 @@ export default function FarmerRegister() {
   const [village, setVillage] = useState('');
   const [address, setAddress] = useState('');
   const [customerCategory, setCustomerCategory] = useState<'shop_farmer' | 'cash_customer'>('shop_farmer');
-  const [whatsappOptIn, setWhatsappOptIn] = useState(true);
+  const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formErr, setFormErr] = useState('');
   const [historyFarmer, setHistoryFarmer] = useState<ShopFarmerItem | null>(null);
@@ -85,6 +85,7 @@ export default function FarmerRegister() {
         address: address.trim() || undefined,
         customerCategory,
         whatsappOptIn,
+        whatsappLifecycleOptIn: whatsappOptIn,
       });
       setFarmers((prev) => [res.data, ...prev]);
       setShowModal(false);
@@ -92,6 +93,7 @@ export default function FarmerRegister() {
       setPhoneNumber('');
       setVillage('');
       setAddress('');
+      setWhatsappOptIn(false);
       showSuccess(`${res.data.name} (${res.data.farmerCode || res.data.phoneNumber}) registered.`);
     } catch (err) {
       setFormErr(extractApiError(err, 'Failed to register farmer/customer'));
@@ -136,7 +138,7 @@ export default function FarmerRegister() {
                 <label className="block text-xs text-zinc-400 mb-1">Mobile Number *</label>
                 <input
                   value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
+                  onChange={(e) => { setPhoneNumber(e.target.value); setWhatsappOptIn(false); }}
                   maxLength={10}
                   className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-white"
                   required
@@ -178,7 +180,7 @@ export default function FarmerRegister() {
                   onChange={(e) => setWhatsappOptIn(e.target.checked)}
                   className="accent-emerald-500"
                 />
-                Opt-in for WhatsApp bills &amp; dosage guidance
+                Customer agrees to WhatsApp account, culture agreement, bills &amp; service updates
               </label>
               <div className="flex gap-2 pt-1">
                 <button
