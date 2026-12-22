@@ -1,3 +1,4 @@
+import { previewBatchBilling, confirmBatchBilling } from '../utils/confirmBatchBilling';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -259,18 +260,6 @@ export default function CreditBillingPage() {
       setError(discountGate.blockMessage || 'Additional discount requires valid reason or Admin approval.');
       return;
     }
-    if (upfrontPaise >= estimateTotals.totalPaise && estimateTotals.totalPaise > 0) {
-      setError('Full upfront payment should use Cash Billing (/invoice/cash). Reduce upfront payment or switch to Cash Billing.');
-      return;
-    }
-    if (exceedsAvailableCredit) {
-      setError(
-        `Credit amount (${fmtPaise(financedCreditPaise)}) exceeds farmer available credit (${fmtPaise(
-          eligibility.availableCreditPaise
-        )}).`
-      );
-      return;
-    }
 
     setSubmitting(true);
     try {
@@ -289,7 +278,7 @@ export default function CreditBillingPage() {
           : { method: 'Credit', details: {} };
 
       const ovNum = Number(overallDiscountValue || 0);
-      const res = await api.post('/shop/sales', {
+      const payload: any = {
         customerType: 'shop_farmer',
         customerCategory: 'shop_farmer',
         billingMode: 'credit',
@@ -318,8 +307,12 @@ export default function CreditBillingPage() {
         payment,
         notes: notes.trim() || undefined,
         idempotencyKey,
-      });
-
+      };
+      const preview = await previewBatchBilling(payload);
+      if (upfrontPaise >= preview.totalAmountPaise) { setError('Full upfront payment should use Cash Billing.'); return; }
+      if (preview.totalAmountPaise - upfrontPaise > (eligibility.availableCreditPaise ?? 0)) { setError('Actual batch-priced bill exceeds available credit.'); return; }
+      if (!confirmBatchBilling(preview)) return;
+      const res = await api.post('/shop/sales', {...payload, expectedPricingFingerprint:preview.draftFingerprint});
       const invoiceId = res.data?._id || res.data?.invoice?._id;
       setReceiptState({
         invoiceId,
@@ -704,7 +697,7 @@ export default function CreditBillingPage() {
           <div className="border-t border-white/8 pt-3 flex items-center justify-between flex-wrap gap-3">
             <div className="text-xs text-zinc-400 space-y-0.5">
               <div>
-                Invoice Total: <span className="text-white font-semibold">{fmtPaise(estimateTotals.totalPaise)}</span>
+                Estimated Invoice Total: <span className="text-white font-semibold">{fmtPaise(estimateTotals.totalPaise)}</span>
                 {upfrontPaise > 0 && (
                   <>
                     {' '}· Upfront: <span className="text-emerald-300">{fmtPaise(upfrontPaise)}</span>
@@ -724,8 +717,7 @@ export default function CreditBillingPage() {
                 !selectedCultureId ||
                 items.length === 0 ||
                 Boolean(lineValidationError) ||
-                discountGate.blocked ||
-                exceedsAvailableCredit
+                discountGate.blocked
               }
               data-testid="submit-credit-bill-btn"
               className="px-5 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-45 text-zinc-950 font-bold text-sm flex items-center gap-2 transition"

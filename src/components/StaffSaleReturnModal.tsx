@@ -87,11 +87,11 @@ export const StaffSaleReturnModal: React.FC<StaffSaleReturnModalProps> = ({
     if (!activeInv || submitting) return;
     const items = (activeInv.items || [])
       .map((it: any) => {
-        const cur = lineInputs[String(it.productId)];
+        const cur = lineInputs[String(it.saleLineId || it.productId)];
         const qty = Number(cur?.qty || 0);
         if (!Number.isFinite(qty) || qty <= 0) return null;
         return {
-          productId: it.productId,
+          productId: it.productId, saleLineId: it.saleLineId,
           quantity: qty,
           conditionGrade: cur?.grade || 'SEALED_SALEABLE',
         };
@@ -213,7 +213,7 @@ export const StaffSaleReturnModal: React.FC<StaffSaleReturnModalProps> = ({
                     </thead>
                     <tbody className="divide-y divide-white/5">
                       {(activeInv.items || []).map((it: any) => {
-                        const pid = String(it.productId);
+                        const pid = String(it.saleLineId || it.productId);
                         const cur = lineInputs[pid] || { qty: '', grade: 'SEALED_SALEABLE' };
                         const rem = Number(it.remainingReturnableQuantity || 0);
                         return (

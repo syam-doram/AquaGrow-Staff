@@ -1,3 +1,4 @@
+import { previewBatchBilling, confirmBatchBilling } from '../utils/confirmBatchBilling';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -358,7 +359,9 @@ export default function CashBillingPage() {
         payload.farmerId = selectedCustomer?._id;
       }
 
-      const res = await api.post('/shop/sales', payload);
+      const preview = await previewBatchBilling(payload);
+      if (!confirmBatchBilling(preview)) return;
+      const res = await api.post('/shop/sales', { ...payload, expectedPricingFingerprint: preview.draftFingerprint });
       const invoiceId = res.data?._id || res.data?.invoice?._id;
       setReceiptState({
         invoiceId,
@@ -767,7 +770,7 @@ export default function CashBillingPage() {
                 <span className="text-zinc-200">{fmtPaise(estimateTotals.gstPaise)}</span>
               </div>
               <div className="text-sm font-bold text-white" data-testid="cash-bill-total-preview">
-                Total Payable: <span className="text-emerald-400">{fmtPaise(estimateTotals.totalPaise)}</span>
+                Estimated Payable (confirm batch rates): <span className="text-emerald-400">{fmtPaise(estimateTotals.totalPaise)}</span>
               </div>
             </div>
 
