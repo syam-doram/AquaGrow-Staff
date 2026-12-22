@@ -19,6 +19,7 @@ import {
   extractApiError,
   fmtIstDateTime,
   fmtPaise,
+  formatMrpRateDiscountPercent,
   fmtRs,
   getWhatsAppDeliveryUiMeta,
 } from '../utils/billingHelpers';
@@ -56,6 +57,7 @@ interface PrintContract {
     pondLabel?: string;
   } | null;
   invoice: any;
+  receiptSummary?: ReceiptDisplaySummary;
   discountSummary?: {
     originalSubtotalPaise?: number;
     productDiscountTotalPaise?: number;
@@ -213,17 +215,19 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
         : contract.company?.address
           ? [contract.company.address.line1, contract.company.address.city, contract.company.address.state, contract.company.address.pincode].filter(Boolean).join(', ')
           : 'Aquaculture Inputs & Advisory';
-    const receiptSummary = computeReceiptDisplaySummary(inv, contract.discountSummary);
+    const receiptSummary = contract.receiptSummary || computeReceiptDisplaySummary(inv, contract.discountSummary);
+    const showStatutoryTaxDetails = (contract.documentType || docHeading.replaceAll(' ', '_')) === 'TAX_INVOICE';
 
     const itemsRows = receiptSummary.lines
       .map(
-        ({ item: it, productDiscPaise, displayTotalPaise }, i: number) => `
+        ({ item: it, mrpRateDiscountPercent, productDiscPaise, displayTotalPaise }, i: number) => `
       <tr>
         <td>${i + 1}</td>
         <td><strong>${escapeHtml(it.productName || it.productId?.name)}</strong><br/><span class="muted">${escapeHtml(it.productCode || '')}${it.batchNumber ? ` · Batch: ${escapeHtml(it.batchNumber)}` : ''}</span></td>
         <td>${escapeHtml(it.hsnCode || it.productId?.hsnCode || '—')}</td>
         <td class="num">${escapeHtml(it.quantity)} ${escapeHtml(it.unit || 'unit')}</td>
         <td class="num">${escapeHtml(fmtPaise(it.approvedRatePaise ?? it.unitPricePaise))}<br/><span class="muted">${escapeHtml(it.gstPercent ?? 0)}% ${escapeHtml(it.sellingTaxBasis === 'exclusive' || it.gstInclusive === false ? 'Excl. GST' : 'Incl. GST')}</span></td>
+        <td class="num">${escapeHtml(formatMrpRateDiscountPercent(mrpRateDiscountPercent))}</td>
         ${receiptSummary.hasAnyProductDiscount ? `<td class="num">${productDiscPaise > 0 ? `-${escapeHtml(fmtPaise(productDiscPaise))}` : '—'}</td>` : ''}
         <td class="num"><strong>${escapeHtml(fmtPaise(displayTotalPaise))}</strong></td>
       </tr>`
@@ -301,19 +305,16 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
   </div>
   <table>
     <thead>
-      <tr><th>#</th><th>Product / Batch</th><th>HSN</th><th class="num">Qty</th><th class="num">Approved Rate</th>${receiptSummary.hasAnyProductDiscount ? '<th class="num">Addl Disc</th>' : ''}<th class="num">Total</th></tr>
+      <tr><th>#</th><th>Product / Batch</th><th>HSN</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Disc %</th>${receiptSummary.hasAnyProductDiscount ? '<th class="num">Addl Disc</th>' : ''}<th class="num">Total</th></tr>
     </thead>
     <tbody>${itemsRows}</tbody>
   </table>
+  ${showStatutoryTaxDetails ? `<p class="muted">Taxable: ${escapeHtml(fmtPaise(inv.subtotalPaise))} · GST: ${escapeHtml(fmtPaise(inv.gstTotalPaise))}</p>` : ''}
   <table class="totals">
     ${receiptSummary.billDiscountPaise > 0 ? `
     <tr><td>Subtotal</td><td class="num">${escapeHtml(fmtPaise(receiptSummary.itemsSubtotalPaise))}</td></tr>
-    <tr><td>Discount</td><td class="num">-${escapeHtml(fmtPaise(receiptSummary.billDiscountPaise))}</td></tr>
+    <tr><td>Discount</td><td class="num">-${escapeHtml(fmtPaise(receiptSummary.billDiscountPaise))}</td></tr>` : ''}
     <tr class="grand"><td>Grand Total Payable</td><td class="num">${escapeHtml(inv.totalAmountPaise != null ? fmtPaise(inv.totalAmountPaise) : fmtRs(inv.totalAmount))}</td></tr>
-    ${hasGst ? `<tr><td colspan="2" class="muted" style="text-align:right;padding-top:4px;">Taxable: ${escapeHtml(fmtPaise(inv.subtotalPaise))} · GST: ${escapeHtml(fmtPaise(inv.gstTotalPaise))}</td></tr>` : ''}` : `
-    <tr><td>Taxable Value</td><td class="num">${escapeHtml(fmtPaise(inv.subtotalPaise))}</td></tr>
-    <tr><td>GST Total</td><td class="num">${escapeHtml(fmtPaise(inv.gstTotalPaise))}</td></tr>
-    <tr class="grand"><td>Grand Total Payable</td><td class="num">${escapeHtml(inv.totalAmountPaise != null ? fmtPaise(inv.totalAmountPaise) : fmtRs(inv.totalAmount))}</td></tr>`}
   </table>
   ${inv.discountReason ? `<div class="muted" style="text-align:right;margin-bottom:8px;">Discount Note: ${escapeHtml(inv.discountReason)}</div>` : ''}
   ${usageBlock}
@@ -399,7 +400,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
 
   const inv = contract?.invoice;
   const modalReceiptSummary: ReceiptDisplaySummary | null = inv
-    ? (contract as any)?.receiptSummary || computeReceiptDisplaySummary(inv, contract?.discountSummary)
+    ? contract?.receiptSummary || computeReceiptDisplaySummary(inv, contract?.discountSummary)
     : null;
   const waMeta = getWhatsAppDeliveryUiMeta(delivery);
 
@@ -483,7 +484,8 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                       <th className="text-left px-3 py-2">Product / Batch</th>
                       <th className="text-left px-3 py-2">HSN</th>
                       <th className="text-right px-3 py-2">Qty</th>
-                      <th className="text-right px-3 py-2">Approved Rate</th>
+                      <th className="text-right px-3 py-2">Rate</th>
+                      <th className="text-right px-3 py-2">Disc %</th>
                       {modalReceiptSummary?.hasAnyProductDiscount && (
                         <th className="text-right px-3 py-2">Addl Disc</th>
                       )}
@@ -491,7 +493,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                     </tr>
                   </thead>
                   <tbody>
-                    {(modalReceiptSummary?.lines || []).map(({ item: it, productDiscPaise, displayTotalPaise }, i: number) => (
+                    {(modalReceiptSummary?.lines || []).map(({ item: it, mrpRateDiscountPercent, productDiscPaise, displayTotalPaise }, i: number) => (
                       <tr key={i} className="border-t border-white/6 text-zinc-200">
                         <td className="px-3 py-2 font-medium">
                           <div>{it.productName || it.productId?.name}</div>
@@ -509,6 +511,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                             {it.gstPercent ?? 0}% {it.sellingTaxBasis === 'exclusive' || it.gstInclusive === false ? 'Excl. GST' : 'Incl. GST'}
                           </div>
                         </td>
+                        <td className="px-3 py-2 text-right">{formatMrpRateDiscountPercent(mrpRateDiscountPercent)}</td>
                         {modalReceiptSummary?.hasAnyProductDiscount && (
                           <td className="px-3 py-2 text-right text-amber-300">
                             {productDiscPaise > 0 ? `-${fmtPaise(productDiscPaise)}` : '—'}

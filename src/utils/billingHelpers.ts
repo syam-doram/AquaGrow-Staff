@@ -928,8 +928,16 @@ export function computeStaffCartSummary(params: {
   };
 }
 
+/** Customer-facing discount only; missing historical snapshots stay blank. */
+export function formatMrpRateDiscountPercent(value: unknown): string {
+  if (value == null) return '—';
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 && n <= 100 ? `${n}%` : '—';
+}
+
 export interface ReceiptDisplayLine {
   item: any;
+  mrpRateDiscountPercent?: number | null;
   productDiscPaise: number;
   billAllocPaise: number;
   displayTotalPaise: number;
@@ -1033,6 +1041,7 @@ export function computeReceiptDisplaySummary(
 
     return {
       item: it,
+      mrpRateDiscountPercent: it.mrpRateDiscountPercent ?? null,
       productDiscPaise,
       billAllocPaise,
       displayTotalPaise,
