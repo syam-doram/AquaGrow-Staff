@@ -3,9 +3,11 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { Fish, Mail, Lock, Eye, EyeOff, Loader2, AlertCircle, Languages } from 'lucide-react';
 import { useStaffI18n } from '../i18n/staffLabels';
+import FirebaseOtpPanel, { type ErpOtpChallenge } from '../components/FirebaseOtpPanel';
 
 const Login: React.FC = () => {
-  const { login } = useAuth();
+  const { login, verifyOtp } = useAuth();
+  const [challenge, setChallenge] = useState<ErpOtpChallenge | null>(null);
   const { lang, setLang, t } = useStaffI18n();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
@@ -20,8 +22,9 @@ const Login: React.FC = () => {
     setError('');
     setLoading(true);
     try {
-      await login(email.trim().toLowerCase(), password);
-      navigate('/');
+      const next = await login(email.trim().toLowerCase(), password);
+      setPassword('');
+      if (next) setChallenge(next); else navigate('/');
     } catch (err: any) {
       const msg = err.response?.data?.error || err.message || 'Login failed';
       setError(msg);
@@ -61,6 +64,8 @@ const Login: React.FC = () => {
             </div>
           )}
 
+          {challenge ? <FirebaseOtpPanel challenge={challenge} cancel={() => setChallenge(null)}
+            verify={async (id, token) => { await verifyOtp(id, token); navigate('/'); }} /> :
           <form onSubmit={handleSubmit} className="space-y-4">
             {/* Email */}
             <div>
@@ -112,7 +117,7 @@ const Login: React.FC = () => {
               {loading && <Loader2 size={15} className="animate-spin" />}
               {loading ? 'Signing in…' : 'Sign In'}
             </button>
-          </form>
+          </form>}
         </div>
 
         <p className="text-center text-xs text-zinc-600 mt-6">
