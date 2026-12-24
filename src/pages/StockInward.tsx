@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Box,
+  FileText,
+  History,
+  Search,
+  Truck,
   CheckCircle2,
   ClipboardCheck,
   Edit3,
@@ -27,6 +34,8 @@ import {
   type StagedInvoiceLine,
 } from '../utils/stockInwardHelpers';
 import { formatPackDescriptor, formatUnitForDisplay } from '../utils/billingHelpers';
+import { poLineProgress, poProgress, receivingQueueState, suggestedReceivedQuantity } from '../utils/poReceivingWorkspace';
+import './StockInwardWorkspace.css';
 
 interface LineDraft {
   receivedPackages: string;
@@ -76,12 +85,22 @@ const RECON_STYLES: Record<string, string> = {
   Completed: 'bg-blue-500/15 text-blue-300 border-blue-500/30',
 };
 
+type PoPanel = 'transport' | 'products' | 'submit' | 'receipts';
+const formatQty = (amount: number) => amount.toLocaleString('en-IN', { maximumFractionDigits: 4 });
+const readableStatus = (status: string) => String(status || 'Unknown').replaceAll('_', ' ').toLowerCase().replace(/\b\w/g, c => c.toUpperCase());
+
 const StockInward: React.FC = () => {
   const { t, lang } = useStaffI18n();
   const { user } = useAuth();
   const isFinancialUser = isFinancialStaffRole(user?.role);
   const [tab, setTab] = useState<"present" | "history">("present");
   const [search, setSearch] = useState("");
+  const [queueFilter, setQueueFilter] = useState('all');
+  const [panel, setPanel] = useState<PoPanel>('transport');
+  const [transportDirty, setTransportDirty] = useState(false);
+  const [transportBusy, setTransportBusy] = useState(false);
+  const [attachmentReading, setAttachmentReading] = useState(false);
+  const [physicallyVerified, setPhysicallyVerified] = useState(false);
   const canReceive = canReceiveStock(user) && tab === "present";
   const canLogistics = hasStaffPermission(user, "purchases:logistics:manage") && tab === "present";
 
@@ -124,6 +143,13 @@ const StockInward: React.FC = () => {
   const [inspectedInvoice, setInspectedInvoice] = useState<any>(null);
   const [checklistOpen, setChecklistOpen] = useState(false);
 
+  useEffect(() => {
+    if (!(lines.length || selectedProductId || invoiceNumber || invoiceNotes || attachmentUrl || attachmentReading || transportDirty || staffFlaggedCommercialIssue || staffCommercialIssueNote)) return;
+    const protect = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
+    window.addEventListener('beforeunload', protect);
+    return () => window.removeEventListener('beforeunload', protect);
+  }, [lines.length, selectedProductId, invoiceNumber, invoiceNotes, attachmentUrl, attachmentReading, transportDirty, staffFlaggedCommercialIssue, staffCommercialIssueNote]);
+
   const loadBootstrapAndQueue = useCallback(async () => {
     setLoadingBootstrap(true);
     setError('');
@@ -157,7 +183,11 @@ const StockInward: React.FC = () => {
     let cancelled = false;
     setLoadingPos(true);
     api.get('/shop/stock-inward/invoices', { params: { purchaseOrderId: selectedPoId } })
-      .then(({ data }) => { if (!cancelled) setSubmittedInvoices(Array.isArray(data) ? data : []); })
+      .then(({ data }) => { if (!cancelled) {
+        const invoices = Array.isArray(data) ? data : [];
+        setSubmittedInvoices(invoices);
+        setInspectedInvoice(invoices[0] || null);
+      } })
       .catch(err => { if (!cancelled) setError(err?.response?.data?.error || 'Unable to load PO receipts.'); })
       .finally(() => { if (!cancelled) setLoadingPos(false); });
     return () => { cancelled = true; };
@@ -168,7 +198,23 @@ const StockInward: React.FC = () => {
   const supplierName = (po: any) => po.supplierName || po.supplierId?.name ||
     suppliers.find(s => String(s._id) === String(po.supplierId?._id || po.supplierId))?.name || 'Supplier';
   const visiblePos = currentPos.filter(po =>
-    [po.poNumber, supplierName(po), po.status].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+    [po.poNumber, supplierName(po), po.status, po.companyName, ...(po.items || []).map((i: any) => i.productName)].join(' ').toLowerCase().includes(search.trim().toLowerCase()) &&
+    (queueFilter === 'all' || receivingQueueState(po.items || [], po.status) === queueFilter));
+  const totals = poProgress(selectedPo?.items || [], lines);
+  const queueReviewCount = pendingPos.filter(po => poProgress(po.items || []).inReview > 0).length;
+  const queueReceiveCount = pendingPos.filter(po => poProgress(po.items || []).toReceive > 0).length;
+  const text = (en: string, te: string) => lang === 'te' ? te : en;
+  const sectionTabs: { id: PoPanel; title: string; icon: typeof Truck; detail: string }[] = [
+    { id: 'transport', title: text('Vehicle & costs', 'వాహనం & ఖర్చులు'), icon: Truck, detail: text('Arrival and unloading', 'రవాణా & అన్‌లోడింగ్') },
+    { id: 'products', title: text('Products & batches', 'ప్రొడక్ట్స్ & బ్యాచ్‌లు'), icon: Box, detail: text('Physical verification', 'స్టాక్ తనిఖీ') },
+    ...(canReceive ? [{ id: 'submit' as const, title: text('Invoice & submit', 'ఇన్వాయిస్ & సబ్మిట్'), icon: FileText, detail: text('Send to Admin', 'అడ్మిన్‌కు పంపండి') }] : []),
+    { id: 'receipts', title: text('Receipts & GRN', 'రిసీప్ట్స్ & GRN'), icon: History, detail: text('Review history', 'రివ్యూ చరిత్ర') },
+  ];
+  const goToPanel = (next: PoPanel) => {
+    setPanel(next);
+    setError('');
+    requestAnimationFrame(() => document.getElementById('po-workspace-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  };
   const filteredProducts = products.filter(p => (selectedPo?.items || []).some((it: any) => String(it.productId) === String(p._id)));
 
   const selectedProduct = useMemo(
@@ -184,11 +230,9 @@ const StockInward: React.FC = () => {
   // Auto-populate product master + PO defaults cleanly whenever product changes (unless editing existing line)
   const applyProductDefaults = useCallback(
     (prod: CascadeProductItem, poItem: any | null) => {
-      const pend = poItem
-        ? Math.max(0, Number(poItem.pendingPackages ?? ((poItem.orderedPackages ?? poItem.orderedQty ?? 0) - (poItem.receivedPackages ?? poItem.receivedQty ?? 0))))
-        : 1;
+      const suggested = poItem ? suggestedReceivedQuantity(poItem, lines) : '';
       setDraft({
-        receivedPackages: pend > 0 ? String(pend) : '1',
+        receivedPackages: suggested,
         freeQtyPackages: '0',
         damagedQtyPackages: '0',
         rejectedQtyPackages: '0',
@@ -218,34 +262,39 @@ const StockInward: React.FC = () => {
         remarks: '',
       });
     },
-    [isFinancialUser]
+    [isFinancialUser, lines]
   );
 
   const clearPo = () => {
-    if (submitting) return false;
-    if ((lines.length || selectedProductId || invoiceNumber || invoiceNotes || attachmentUrl) &&
+    if (submitting || transportBusy) return false;
+    if ((lines.length || selectedProductId || invoiceNumber || invoiceNotes || attachmentUrl || attachmentReading || transportDirty || staffFlaggedCommercialIssue || staffCommercialIssueNote) &&
       !window.confirm('Discard unsaved receipt details?')) return false;
-    activeReader.current?.abort();
+    activeReader.current?.abort(); activeReader.current = null;
     setSelectedPoId(''); setSelectedSupplierId('');
     setSelectedCompanyId(''); setSelectedProductId('');
-    setLines([]); setDraft(emptyDraft()); setEditingTempId(null);
+    setLines([]); setDraft(emptyDraft()); setEditingTempId(null); setPhysicallyVerified(false);
     setInvoiceNumber(''); setInvoiceDate(getIstDateKey()); setReceivedDate(getIstDateKey());
     setInvoiceNotes(''); setAttachmentUrl(''); setAttachmentName('');
     setStaffFlaggedCommercialIssue(false); setStaffCommercialIssueNote('');
     setSubmittedResult(null); setInspectedInvoice(null); setChecklistOpen(false);
     setSubmittedInvoices([]); setError(''); setLoadingPos(false);
+    setPanel('transport'); setTransportDirty(false); setTransportBusy(false); setAttachmentReading(false);
     return true;
   };
   const handleSelectPo = (po: any) => {
     if (!clearPo()) return;
     setSelectedPoId(String(po._id));
+    setPanel(tab === 'history' ? 'receipts' : 'transport');
     setSelectedSupplierId(String(po.supplierId?._id || po.supplierId || ''));
   };
   const switchTab = (next: 'present' | 'history') => {
-    if (next !== tab && clearPo()) { setTab(next); setSearch(''); }
+    if (next !== tab && clearPo()) { setTab(next); setSearch(''); setQueueFilter('all'); }
   };
 
   const handleSelectProduct = (prodId: string) => {
+    if (!canReceive || submitting) return;
+    if (selectedProductId === prodId) return;
+    if (selectedProductId && !window.confirm('Discard the current unsaved batch line?')) return;
     setSelectedProductId(prodId);
     setEditingTempId(null);
     const prod = products.find((p) => String(p._id) === String(prodId)) || null;
@@ -274,13 +323,17 @@ const StockInward: React.FC = () => {
     }
     setAttachmentName(file.name);
     activeReader.current?.abort();
+    setAttachmentUrl(''); setAttachmentReading(true);
     const reader = new FileReader();
     activeReader.current = reader;
     reader.onload = () => {
+      if (activeReader.current !== reader) return;
+      setAttachmentReading(false);
       if (typeof reader.result === 'string') {
         setAttachmentUrl(reader.result);
       }
     };
+    reader.onerror = () => { if (activeReader.current === reader) { setAttachmentReading(false); setAttachmentName(''); setError('Unable to read attachment. Please select it again.'); } };
     reader.readAsDataURL(file);
   };
 
@@ -307,14 +360,14 @@ const StockInward: React.FC = () => {
         taxBasis: draft.taxBasis,
       },
       product: selectedProduct,
-      poItem: selectedPoItem,
+      poItem: selectedPoItem ? { ...selectedPoItem, pendingPackages: poLineProgress(selectedPoItem).toReceive } : null,
       cumulativeSubmittedForProduct: currentCumulativeForProduct,
       isFinancial: isFinancialUser,
     });
   }, [selectedProduct, selectedPoItem, draft, currentCumulativeForProduct, isFinancialUser]);
 
   const handleAddOrUpdateLine = () => {
-    if (!canReceive) return;
+    if (!canReceive || submitting) return;
     setError('');
     if (!selectedPo) {
       setError('Please select a Supplier and Pending Purchase Order first.');
@@ -328,8 +381,8 @@ const StockInward: React.FC = () => {
     const freePkgs = Number(draft.freeQtyPackages || 0);
     const dmgPkgs = Number(draft.damagedQtyPackages || 0);
     const rejPkgs = Number(draft.rejectedQtyPackages || 0);
-    if (recPkgs < 0 || freePkgs < 0 || dmgPkgs < 0 || rejPkgs < 0) {
-      setError('Quantities cannot be negative.');
+    if ([recPkgs, freePkgs, dmgPkgs, rejPkgs].some(q => !Number.isFinite(q) || q < 0)) {
+      setError('Enter valid non-negative package quantities.');
       return;
     }
     if (recPkgs + freePkgs + dmgPkgs + rejPkgs <= 0) {
@@ -341,6 +394,16 @@ const StockInward: React.FC = () => {
       return;
     }
 
+    const nonnegative = [draft.printedMrpPerPackage, draft.gstPercent, ...(isFinancialUser ? [draft.wholesaleRatePerPackage, draft.discountPercent, draft.discountAmount] : [])];
+    if (nonnegative.some(v => !Number.isFinite(Number(v)) || Number(v) < 0) || Number(draft.gstPercent) > 100 || (isFinancialUser && Number(draft.discountPercent) > 100)) {
+      setError('Enter valid non-negative prices and tax/discount percentages between 0 and 100.'); return;
+    }
+    if (draft.manufactureDate && draft.expiryDate && draft.expiryDate < draft.manufactureDate) {
+      setError('Expiry cannot be before manufacture date.'); return;
+    }
+    if (!selectedPoItem) { setError('Select a product belonging to this PO.'); return; }
+    const progress = poLineProgress(selectedPoItem, lines, editingTempId);
+    if (recPkgs > progress.toReceive + 0.0001 && !window.confirm('Quantity exceeds the amount not yet received or submitted for review. Record the actual excess for Admin review?')) return;
     const orderedPkgs = selectedPoItem ? Number(selectedPoItem.orderedPackages ?? selectedPoItem.orderedQty ?? 0) : 0;
     const prevPkgs = selectedPoItem ? Number(selectedPoItem.receivedPackages ?? selectedPoItem.receivedQty ?? 0) : 0;
     const pendPkgs = selectedPoItem ? Number(selectedPoItem.pendingPackages ?? Math.max(0, orderedPkgs - prevPkgs)) : 0;
@@ -384,6 +447,7 @@ const StockInward: React.FC = () => {
       remarks: draft.remarks.trim() || undefined,
     };
 
+    setPhysicallyVerified(false);
     if (editingTempId) {
       setLines((prev) => prev.map((l) => (l.tempId === editingTempId ? lineObj : l)));
       setEditingTempId(null);
@@ -395,8 +459,11 @@ const StockInward: React.FC = () => {
   };
 
   const handleEditLine = (line: StagedInvoiceLine) => {
-    if (!canReceive) return;
+    if (!canReceive || submitting) return;
+    if (selectedProductId && !window.confirm('Discard the current unsaved batch line?')) return;
+    setPanel('products');
     setEditingTempId(line.tempId);
+    requestAnimationFrame(() => document.getElementById('po-batch-entry')?.scrollIntoView({behavior:'smooth', block:'start'}));
     if (line.companyId) setSelectedCompanyId(String(line.companyId));
     setSelectedProductId(line.productId);
     setDraft({
@@ -421,10 +488,12 @@ const StockInward: React.FC = () => {
   };
 
   const handleRemoveLine = (tempId: string) => {
-    if (!canReceive) return;
+    if (!canReceive || submitting) return;
+    setPhysicallyVerified(false);
     setLines((prev) => prev.filter((l) => l.tempId !== tempId));
     if (editingTempId === tempId) {
       setEditingTempId(null);
+      setSelectedProductId('');
       setDraft(emptyDraft());
     }
   };
@@ -432,7 +501,12 @@ const StockInward: React.FC = () => {
   const handleSubmitInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!canReceive) return;
+    if (submitting || panel !== 'submit') return;
     setError('');
+    if (selectedProductId) { setError('Save or discard the unfinished batch before submitting.'); return; }
+    if (transportDirty || transportBusy) { setError('Save or discard the unsaved vehicle/cost changes in Vehicle & costs first.'); return; }
+    if (attachmentReading) { setError('Wait for the invoice attachment to finish loading.'); return; }
+    if (!physicallyVerified) { setError('Confirm physical verification of the receipt before submission.'); return; }
     if (loadingPos || !selectedSupplierId || !selectedPo) {
       setError('Select an active Supplier and Pending Purchase Order before submitting.');
       return;
@@ -500,6 +574,7 @@ const StockInward: React.FC = () => {
       setSubmittedResult(data);
       setInspectedInvoice(data);
       setLines([]);
+      setPhysicallyVerified(false);
       setDraft(emptyDraft()); setSelectedProductId(''); setEditingTempId(null);
       setInvoiceNumber('');
       setInvoiceNotes('');
@@ -509,6 +584,7 @@ const StockInward: React.FC = () => {
       setAttachmentName('');
       await loadBootstrapAndQueue();
       setPoRefresh(v => v + 1);
+      setPanel('receipts');
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Failed to submit supplier invoice for review.');
     } finally {
@@ -517,22 +593,24 @@ const StockInward: React.FC = () => {
   };
 
   return (
-    <div className="space-y-6 max-w-6xl">
-      <div className={`space-y-6 ${checklistOpen ? 'staff-no-print' : ''}`}>
+    <div className="po-workspace">
+      <div className="space-y-4">
+      <div className={`space-y-4 ${checklistOpen ? 'staff-no-print' : ''}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-white flex items-center gap-2">
             <PackageCheck size={20} className="text-emerald-400" />
-            {t('stockInwardTitle')}
+            {text('Purchase orders & receiving', 'పర్చేస్ ఆర్డర్లు & స్టాక్ రిసీవింగ్')}
           </h1>
-          <p className="text-zinc-400 text-xs mt-1 max-w-3xl">{t('stockInwardSub')}</p>
+          <p className="text-zinc-400 text-xs mt-1 max-w-3xl">{text('Track supplier deliveries, verify batches and submit receipts for GRN approval.', 'సరఫరాదారు డెలివరీ, బ్యాచ్ తనిఖీ మరియు GRN ఆమోదం కోసం రిసీప్ట్స్ పంపండి.')}</p>
         </div>
         <button
           type="button"
-          onClick={() => { void loadBootstrapAndQueue(); setPoRefresh(value => value + 1); }}
+          disabled={submitting || transportBusy || loadingBootstrap}
+          onClick={() => { if (transportDirty) { setError('Save or discard vehicle changes before refreshing.'); return; } void loadBootstrapAndQueue(); setPoRefresh(value => value + 1); }}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition-colors"
         >
-          <RefreshCw size={13} /> Refresh Masters &amp; POs
+          <RefreshCw size={13} /> {text('Refresh', 'రిఫ్రెష్')}
         </button>
       </div>
 
@@ -575,89 +653,106 @@ const StockInward: React.FC = () => {
         </div>
       )}
 
-      <div className="flex gap-2 border-b border-white/10 pb-2">
-        {(['present', 'history'] as const).map(key => <button key={key} type="button" disabled={submitting}
-          onClick={() => switchTab(key)} className={`px-4 py-2 rounded-lg text-sm font-bold ${tab === key ? 'bg-emerald-600 text-white' : 'bg-zinc-900 text-zinc-400 hover:text-white'}`}>
-          {key === 'present' ? (lang === 'te' ? 'ప్రస్తుతం' : 'Present') : (lang === 'te' ? 'చరిత్ర' : 'History')}
-          <span className="ml-2 text-xs">{key === 'present' ? pendingPos.length : historyPos.length}</span>
-        </button>)}
-      </div>
-      {loadingBootstrap && !selectedPo ? <div className="p-8 text-center text-zinc-400">Loading purchase orders...</div> : !selectedPo ? (
-        <section className="space-y-3">
-          <input aria-label="Search purchase orders" placeholder="Search PO number, supplier or status" value={search}
-            onChange={e => setSearch(e.target.value)} className="w-full max-w-md bg-zinc-950 border border-white/15 rounded-xl px-4 py-3 text-sm text-white" />
-          {visiblePos.length === 0 && <p className="text-sm text-zinc-400 p-6">No {tab === 'present' ? 'open' : 'completed or cancelled'} purchase orders found.</p>}
-          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
-            {visiblePos.map(po => <button key={po._id} type="button" onClick={() => handleSelectPo(po)}
-              className="text-left rounded-2xl bg-zinc-900 border border-white/10 hover:border-emerald-500/60 p-4 space-y-3">
-              <div className="flex justify-between items-center gap-2"><strong className="text-white font-mono">{po.poNumber}</strong><span className="text-xs text-emerald-300">{po.status}</span></div>
-              <div className="text-sm text-zinc-200">{supplierName(po)}</div>
-              <div className="text-xs text-zinc-400">{formatDateDMY(po.orderDate || po.createdAt)} · {po.items?.length || 0} products</div>
-              <div className="grid grid-cols-3 text-xs gap-2"><span>Ordered <b className="block text-white">{(po.items || []).reduce((n: number, i: any) => n + Number(i.orderedPackages || 0), 0)}</b></span><span>Received <b className="block text-white">{(po.items || []).reduce((n: number, i: any) => n + Number(i.receivedPackages || 0), 0)}</b></span><span>Pending <b className="block text-amber-300">{(po.items || []).reduce((n: number, i: any) => n + Number(i.pendingPackages || 0), 0)}</b></span></div>
-              <div className="text-xs text-emerald-400 font-semibold">Open PO →</div>
-            </button>)}
-          </div>
-        </section>
-      ) : <>
-        <div className="flex items-center flex-wrap gap-3">
-          <button type="button" disabled={submitting} onClick={clearPo} className="px-3 py-2 rounded-lg border border-white/15 text-sm text-zinc-200">← {tab === 'present' ? 'Present' : 'History'}</button>
-          <div><h2 className="text-lg font-bold text-white">{selectedPo.poNumber}</h2><p className="text-xs text-zinc-400">{supplierName(selectedPo)} · {selectedPo.status}</p></div>
+      {selectedPoId && !selectedPo && !loadingBootstrap && <div className="po-warning">This PO is no longer in the selected list (it may have moved to History). Return to the list or refresh before submitting any receipt.</div>}
+      {!selectedPo ? <>
+        <div className="po-queue-metrics">
+          {[
+            { label: text('Open purchase orders', 'ప్రస్తుత పర్చేస్ ఆర్డర్లు'), value: pendingPos.length, icon: Box },
+            { label: text('Orders to receive', 'రిసీవ్ చేయాల్సినవి'), value: queueReceiveCount, icon: Truck },
+            { label: text('Orders with Admin review', 'అడ్మిన్ రివ్యూ ఉన్నవి'), value: queueReviewCount, icon: ClipboardCheck },
+            { label: text('Historical orders', 'పాత ఆర్డర్లు'), value: historyPos.length, icon: History },
+          ].map(({ label, value, icon: Icon }) => <div key={label} className="po-metric"><span className="po-metric-icon"><Icon size={19}/></span><div><span>{label}</span><strong>{value}</strong></div></div>)}
         </div>
-        <StaffPoLogistics key={selectedPoId} poId={selectedPoId} canEdit={canLogistics} onSaved={() => { void loadBootstrapAndQueue(); }} />
-        <form onSubmit={handleSubmitInvoice} className="space-y-5">
-          <div className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-400">PO products &amp; receiving</h2>
-            {/* Selected PO Ordered vs Pending Overview */}
-            {selectedPo && (
-              <div className="bg-zinc-950/90 border border-emerald-500/20 rounded-xl p-3 space-y-2">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="font-bold text-emerald-300 font-mono">
-                    PO {selectedPo.poNumber} ({selectedPo.status})
-                  </span>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-zinc-400">
-                      Ordered: {formatDateDMY(selectedPo.orderDate || selectedPo.createdAt)}
-                      {selectedPo.companyName ? ` · Brand/Entity: ${selectedPo.companyName}` : ''}
-                    </span>
-                    <button
-                      type="button"
-                      data-testid="print-po-receiving-checklist-btn"
-                      onClick={() => setChecklistOpen(true)}
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition-colors cursor-pointer"
-                    >
-                      <Printer size={12} /> {t('printReceivingChecklist')}
-                    </button>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-[11px]">
-                  {(selectedPo.items || []).map((it: any) => (
-                    <div
-                      key={it._id || it.productId}
-                      className="p-2 rounded-lg bg-zinc-900 border border-white/8 flex items-center justify-between gap-2"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-semibold text-white truncate">{it.productName}</p>
-                        <p className="text-zinc-400">
-                          <span className="text-emerald-400 font-semibold">{it.packageType}</span> · {it.packSize}{' '}
-                          {it.measurementUnit}
-                        </p>
-                      </div>
-                      <div className="text-right font-mono shrink-0">
-                        <span className="text-zinc-300">Ord {it.orderedPackages} · Rec {it.receivedPackages}</span>
-                        <span className="block text-amber-300 font-bold">
-                          Pend {it.pendingPackages}
-                          {it.inReviewPackages > 0 ? ` (${it.inReviewPackages} rev)` : ''}
-                        </span>
-                      </div>
-                      {canReceive && filteredProducts.some(p => String(p._id) === String(it.productId)) && <button type="button"
-                        onClick={() => { if (selectedProductId && String(it.productId) !== selectedProductId && !window.confirm('Discard the current unsaved batch line?')) return; handleSelectProduct(String(it.productId)); requestAnimationFrame(() => document.getElementById('po-batch-entry')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
-                        className="shrink-0 bg-emerald-500/15 text-emerald-300 px-2 py-1 rounded-md font-semibold">Receive</button>}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
+        <section className="po-surface">
+          <div className="po-queue-toolbar">
+            <div className="po-tabs" aria-label="Purchase order list">
+              {(['present', 'history'] as const).map(key => <button key={key} type="button" aria-pressed={tab === key} disabled={submitting || transportBusy}
+                onClick={() => switchTab(key)} className={tab === key ? 'is-active' : ''}>
+                {key === 'present' ? text('Present', 'ప్రస్తుతం') : text('History', 'చరిత్ర')} <span>{key === 'present' ? pendingPos.length : historyPos.length}</span>
+              </button>)}
+            </div>
+            <div className="po-filters">
+              <label className="po-search"><Search size={17}/><input aria-label="Search purchase orders" placeholder={text('Search PO, supplier or product', 'PO, సరఫరాదారు లేదా ప్రొడక్ట్ వెతకండి')} value={search} onChange={e => setSearch(e.target.value)}/></label>
+              {tab === 'present' && <select aria-label="Filter purchase orders" value={queueFilter} onChange={e => setQueueFilter(e.target.value)}>
+                <option value="all">All open orders</option><option value="receiving">To receive</option><option value="review">Fully submitted / in review</option><option value="no_balance">No receipt balance</option>
+              </select>}
+            </div>
+          </div>
+          {loadingBootstrap ? <div className="po-empty">Loading purchase orders...</div> : visiblePos.length === 0 ? <div className="po-empty"><Box size={32}/><strong>No matching {tab === 'present' ? 'open' : 'historical'} purchase orders</strong><span>{search || queueFilter !== 'all' ? 'Try another search or filter.' : 'New orders will appear here when available.'}</span></div> :
+            <div className="po-table-scroll">
+              <table className="po-table">
+                <thead><tr><th>Purchase order</th><th>Supplier / Brand</th><th>Ordered date</th><th className="po-num">Products</th><th className="po-num">Ordered</th><th className="po-num">GRN posted</th><th className="po-num">In review</th><th className="po-num">To receive</th><th>Status</th><th/></tr></thead>
+                <tbody>{visiblePos.map(po => {
+                  const counts = poProgress(po.items || []);
+                  const state = receivingQueueState(po.items || [], po.status);
+                  return <tr key={po._id}>
+                    <td><button className="po-link" type="button" onClick={() => handleSelectPo(po)}>{po.poNumber}</button></td>
+                    <td><strong>{supplierName(po)}</strong><span className="po-muted">{po.companyName || po.companyId?.name || '—'}</span></td>
+                    <td>{formatDateDMY(po.orderDate || po.createdAt)}</td><td className="po-num">{po.items?.length || 0}</td>
+                    <td className="po-num">{formatQty(counts.ordered)}</td><td className="po-num po-posted">{formatQty(counts.posted)}</td><td className="po-num po-review">{formatQty(counts.inReview)}</td><td className="po-num po-pending">{formatQty(counts.toReceive)}</td>
+                    <td><span className={`po-status ${state}`}>{state === 'review' ? 'Awaiting GRN' : readableStatus(po.status)}</span></td>
+                    <td><button type="button" className="po-button po-button-small" onClick={() => handleSelectPo(po)}>{text('Open PO', 'PO తెరవండి')} <ArrowRight size={14}/></button></td>
+                  </tr>;
+                })}</tbody>
+              </table>
+            </div>}
+          <div className="po-table-footer">{visiblePos.length} of {currentPos.length} orders · quantities in packages</div>
+        </section>
+      </> : <>
+        <section className="po-surface po-order-header">
+          <div className="po-header-top">
+            <button type="button" disabled={submitting || transportBusy} className="po-button po-secondary" onClick={clearPo}><ArrowLeft size={16}/> {tab === 'present' ? text('Present orders', 'ప్రస్తుత ఆర్డర్లు') : text('History', 'చరిత్ర')}</button>
+            <div className="po-header-actions">
+              <button type="button" data-testid="print-po-receiving-checklist-btn" onClick={() => setChecklistOpen(true)} className="po-button po-secondary"><Printer size={16}/> {text('Print checklist', 'చెక్‌లిస్ట్ ప్రింట్')}</button>
+            </div>
+          </div>
+          <div className="po-header-title">
+            <div><h2>{selectedPo.poNumber} <span className={`po-status ${receivingQueueState(selectedPo.items || [], selectedPo.status)}`}>{readableStatus(selectedPo.status)}</span></h2>
+              <p>{supplierName(selectedPo)} <span>·</span> {selectedPo.companyName || selectedPo.companyId?.name || '—'} <span>·</span> {formatDateDMY(selectedPo.orderDate || selectedPo.createdAt)}</p></div>
+            <div className="po-order-progress"><strong>{formatQty(totals.posted)} / {formatQty(totals.ordered)}</strong><span>packages posted to stock</span>
+              <div className="po-progress-track"><i style={{ width: `${totals.ordered ? Math.min(100, totals.posted / totals.ordered * 100) : 0}%` }}/></div></div>
+          </div>
+          <div className="po-order-counts">
+            {[
+              ['Ordered', totals.ordered, ''], ['GRN posted', totals.posted, 'po-posted'], ['Admin review', totals.inReview, 'po-review'],
+              ['Draft receipt', totals.draft, ''], ['Still to receive', totals.toReceive, 'po-pending'],
+            ].map(([label, value, color]) => <div key={label}><span>{label}</span><strong className={String(color)}>{formatQty(Number(value))}</strong></div>)}
+          </div>
+          {totals.excess > 0 && <p className="po-warning">Excess quantity: {formatQty(totals.excess)} packages. Admin reconciliation required.</p>}
+          {tab === 'history' && <p className="po-muted">Historical PO · read-only</p>}
+        </section>
+        <nav id="po-workspace-tabs" className="po-workflow" aria-label="PO workspace sections">
+          {sectionTabs.map(({id, title, detail, icon: Icon}) => <button key={id} type="button" disabled={submitting} aria-current={panel === id ? 'step' : undefined} className={panel === id ? 'is-active' : ''} onClick={() => goToPanel(id)}>
+            <Icon size={21}/><span><strong>{title}</strong><small>{detail}</small></span>
+            {id === 'transport' && transportDirty && <span className="po-small-dot" title="Unsaved changes"/>}
+            {id === 'products' && lines.length > 0 && <b>{lines.length}</b>}
+            {id === 'receipts' && submittedInvoices.length > 0 && <b>{submittedInvoices.length}</b>}
+          </button>)}
+        </nav>
+        <div hidden={panel !== 'transport'} className="po-panel">
+          <StaffPoLogistics key={selectedPoId} poId={selectedPoId} canEdit={canLogistics} refreshKey={poRefresh} onDirtyChange={setTransportDirty} onBusyChange={setTransportBusy} onSaved={() => { void loadBootstrapAndQueue(); }} />
+          <div className="po-panel-actions"><button type="button" className="po-button" onClick={() => goToPanel('products')}>{text('Go to products', 'ప్రొడక్ట్స్ చూడండి')} <ArrowRight size={16}/></button></div>
+        </div>
+        {(panel === 'products' || panel === 'submit') && <form onSubmit={handleSubmitInvoice} className="space-y-4" noValidate={panel !== 'submit'}>
+          <fieldset disabled={submitting} className="space-y-4 min-w-0 border-0 p-0 m-0">
+          {panel === 'products' && <section className="po-surface">
+            <div className="po-section-header"><div><h2>{text('PO products', 'PO ప్రొడక్ట్స్')}</h2><p>{text('Choose a product to enter one or more physical batches.', 'బ్యాచ్ వివరాలు నమోదు చేయడానికి ప్రొడక్ట్ ఎంచుకోండి.')}</p></div><span className="po-status">{selectedPo.items?.length || 0} products</span></div>
+            <div className="po-table-scroll"><table className="po-table">
+              <thead><tr><th>Product / Pack</th><th className="po-num">Ordered</th><th className="po-num">GRN posted</th><th className="po-num">In review</th><th className="po-num">Draft</th><th className="po-num">To receive</th><th>{canReceive ? 'Action' : 'Status'}</th></tr></thead>
+              <tbody>{(selectedPo.items || []).map((it: any, idx: number) => {
+                const counts = poLineProgress(it, lines);
+                const eligible = canReceive && filteredProducts.some(p => String(p._id) === String(it.productId));
+                return <tr key={it._id || idx} className={String(it.productId) === selectedProductId ? 'po-row-selected' : ''}>
+                  <td><strong>{it.productName}</strong><span className="po-muted">{it.productCode ? `${it.productCode} · ` : ''}{it.packageType} · {it.packSize} {formatUnitForDisplay(it.measurementUnit)}</span></td>
+                  <td className="po-num">{formatQty(counts.ordered)}</td><td className="po-num po-posted">{formatQty(counts.posted)}</td><td className="po-num po-review">{formatQty(counts.inReview)}</td><td className="po-num">{formatQty(counts.draft)}</td><td className="po-num po-pending">{formatQty(counts.toReceive)}{counts.excess > 0 && <span className="po-muted po-warning">+{formatQty(counts.excess)} excess</span>}</td>
+                  <td>{eligible ? <button type="button" disabled={submitting} className={`po-button po-button-small ${counts.toReceive === 0 ? 'po-secondary' : ''}`} onClick={() => { handleSelectProduct(String(it.productId)); requestAnimationFrame(() => document.getElementById('po-batch-entry')?.scrollIntoView({behavior:'smooth', block:'start'})); }}>{counts.toReceive > 0 ? 'Receive batch' : 'Add discrepancy'}</button> : <span className="po-muted">{canReceive ? 'Master unavailable' : 'Read-only'}</span>}</td>
+                </tr>;
+              })}</tbody>
+            </table></div>
+            <div className="po-table-footer">In review is submitted but not posted. Draft is unsaved. To receive excludes both.</div>
+          </section>}
+          {panel === 'submit' && <section className="po-surface po-invoice-form">
+            <div className="po-section-header"><div><h2>{text('Supplier invoice details', 'సరఫరాదారు ఇన్వాయిస్ వివరాలు')}</h2><p>Enter invoice information once for the staged batches below.</p></div><span className="po-status">{lines.length} batches</span></div>
             {/* Invoice Header Fields */}
             {canReceive && <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -700,6 +795,7 @@ const StockInward: React.FC = () => {
                   <input
                     value={attachmentUrl.startsWith('data:') ? attachmentName || 'File attached' : attachmentUrl}
                     onChange={(e) => {
+                      activeReader.current?.abort(); activeReader.current = null; setAttachmentReading(false);
                       setAttachmentUrl(e.target.value);
                       setAttachmentName(e.target.value);
                     }}
@@ -708,7 +804,7 @@ const StockInward: React.FC = () => {
                   />
                   <label className="shrink-0 cursor-pointer px-2.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs flex items-center gap-1">
                     <FileUp size={13} />
-                    <input type="file" accept=".pdf,image/*" onChange={handleFileAttachment} className="hidden" />
+                    <input type="file" accept=".pdf,image/jpeg,image/png,image/webp" onChange={handleFileAttachment} className="hidden" />
                   </label>
                 </div>
               </div>
@@ -746,43 +842,16 @@ const StockInward: React.FC = () => {
               </div>
             )}
             </>}
-          </div>
 
+          </section>}
           {/* Selected PO product -> Batch Entry */}
           {canReceive && <>
-          <div id="po-batch-entry" className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4 scroll-mt-4">
+          {panel === 'products' && selectedProduct && <div id="po-batch-entry" className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4 scroll-mt-4">
             <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-              {editingTempId ? 'Edit Product / Batch Line' : 'Add Product & Batch Line (Multi-Product / Multi-Batch Supported)'}
+              {editingTempId ? text('Edit batch', 'బ్యాచ్ మార్చండి') : text('Record batch', 'బ్యాచ్ నమోదు')}
             </h2>
 
-            <div className="grid grid-cols-1 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">{t('stepProduct')}</label>
-                <select
-                  disabled={!selectedPoId}
-                  data-testid="inward-product-select"
-                  value={selectedProductId}
-                  onChange={(e) => handleSelectProduct(e.target.value)}
-                  className="w-full bg-zinc-950 border border-white/15 rounded-xl px-3 py-2 text-sm text-white disabled:opacity-50"
-                >
-                  <option value="">-- Select product from this PO --</option>
-                  {filteredProducts.map((p) => {
-                    const matchPoItem = (selectedPo?.items || []).find(
-                      (it: any) => String(it.productId) === String(p._id)
-                    );
-                    const tag = matchPoItem
-                      ? ` [IN PO · Pend ${matchPoItem.pendingPackages} ${matchPoItem.packageType}]`
-                      : ' [Outside Selected PO]';
-                    return (
-                      <option key={p._id} value={p._id}>
-                        {p.code} — {p.name} ({formatPackDescriptor(p)})
-                        {tag}
-                      </option>
-                    );
-                  })}
-                </select>
-              </div>
-            </div>
+            <div className="po-batch-title"><strong>{selectedProduct?.name}</strong><span>{selectedProduct?.code} · {formatPackDescriptor(selectedProduct!)}</span></div>
 
             {/* Auto-displayed Read-Only Package & PO Context */}
             {selectedProduct && (
@@ -812,9 +881,9 @@ const StockInward: React.FC = () => {
                   </span>
                 </div>
                 <div>
-                  <span className="text-[10px] uppercase text-zinc-500 block">Pending Pkgs</span>
+                  <span className="text-[10px] uppercase text-zinc-500 block">Still to receive</span>
                   <span className="font-mono font-bold text-amber-300">
-                    {selectedPoItem ? selectedPoItem.pendingPackages : 0} {selectedProduct.packageType || 'Bag'}
+                    {selectedPoItem ? formatQty(poLineProgress(selectedPoItem, lines, editingTempId).toReceive) : 0} {selectedProduct.packageType || 'Bag'}
                   </span>
                 </div>
               </div>
@@ -1026,18 +1095,17 @@ const StockInward: React.FC = () => {
             </div>
 
             <div className="flex justify-end gap-2">
-              {editingTempId && (
-                <button
+              <button
                   type="button"
                   onClick={() => {
                     setEditingTempId(null);
+                    setSelectedProductId('');
                     setDraft(emptyDraft());
                   }}
                   className="px-4 py-2 rounded-xl bg-zinc-800 text-zinc-300 text-xs font-semibold"
                 >
-                  Cancel Edit
+                  {text('Cancel batch', 'బ్యాచ్ రద్దు')}
                 </button>
-              )}
               <button
                 type="button"
                 data-testid="inward-add-line-btn"
@@ -1048,14 +1116,14 @@ const StockInward: React.FC = () => {
                 <Plus size={14} /> {editingTempId ? t('updateLineBtn') : t('addLineBtn')}
               </button>
             </div>
-          </div>
-
+          </div>}
+          </>}
           {/* Staged Multi-Product / Multi-Batch Invoice Lines Table */}
-          {lines.length > 0 && (
+          {canReceive && lines.length > 0 && (
             <div className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-300">
-                  Staged Supplier Invoice Lines ({lines.length})
+                  {text('Draft receipt batches', 'డ్రాఫ్ట్ బ్యాచ్‌లు')} ({lines.length})
                 </h3>
               </div>
               <div className="overflow-x-auto">
@@ -1064,7 +1132,7 @@ const StockInward: React.FC = () => {
                     <tr className="text-zinc-500 border-b border-white/10">
                       <th className="py-2 pr-3">Product &amp; Package</th>
                       <th className="py-2 pr-3">Batch / Expiry</th>
-                      <th className="py-2 pr-3 text-right">PO Pend → Recd</th>
+                      <th className="py-2 pr-3 text-right">Received qty</th>
                       <th className="py-2 pr-3 text-right">Free / Dmg / Rej</th>
                       <th className="py-2 pr-3 text-right">{isFinancialUser ? 'MRP / Rate' : 'Printed MRP'}</th>
                       <th className="py-2 pr-3">Tax / HSN</th>
@@ -1093,7 +1161,6 @@ const StockInward: React.FC = () => {
                           <div className="text-zinc-500">{l.expiryDate || 'No expiry'}</div>
                         </td>
                         <td className="py-2.5 pr-3 text-right font-mono">
-                          <span className="text-zinc-400">{l.pendingPackages} → </span>
                           <strong className="text-emerald-300">{l.receivedPackages}</strong> {l.packageType}
                         </td>
                         <td className="py-2.5 pr-3 text-right font-mono text-zinc-300">
@@ -1139,30 +1206,45 @@ const StockInward: React.FC = () => {
                 </table>
               </div>
 
-              <div className="flex justify-end pt-2">
+              {panel === 'submit' && <div className="po-confirm-receipt">
+                <label className="flex items-start gap-2 text-sm font-medium cursor-pointer">
+                  <input type="checkbox" checked={physicallyVerified} onChange={e => setPhysicallyVerified(e.target.checked)} />
+                  <span>{text('I checked the physical received quantities, batches and damaged/rejected stock against this PO and supplier invoice.', 'ఈ PO మరియు సరఫరాదారు ఇన్వాయిస్‌తో వచ్చిన స్టాక్ పరిమాణం, బ్యాచ్‌లు మరియు దెబ్బతిన్న స్టాక్‌ను తనిఖీ చేశాను.')}</span>
+                </label>
+                <p>{text('This submits a receipt for Admin review. It does not add sellable stock or record payment.', 'అడ్మిన్ రివ్యూ కోసం రిసీప్ట్ పంపబడుతుంది. స్టాక్ లేదా పేమెంట్ వెంటనే నమోదు కాదు.')}</p>
                 <button
                   type="submit"
-                  disabled={submitting || loadingPos || !selectedPo}
+                  disabled={submitting || loadingPos || !selectedPo || Boolean(selectedProductId) || transportDirty || transportBusy || attachmentReading || !physicallyVerified}
                   data-testid="inward-submit-invoice-btn"
                   className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-white text-sm font-bold transition-colors"
                 >
                   {submitting ? 'Submitting for Review...' : t('submitForReviewBtn')}
                 </button>
-              </div>
+              </div>}
             </div>
           )}
+          {panel === 'products' && canReceive && <div className="po-panel-actions">
+            <button type="button" className="po-button po-secondary" onClick={() => goToPanel('transport')}><ArrowLeft size={16}/> Vehicle &amp; costs</button>
+            <button type="button" className="po-button" disabled={!lines.length || Boolean(selectedProductId)} onClick={() => goToPanel('submit')}>Review receipt <ArrowRight size={16}/></button>
+          </div>}
+          {panel === 'submit' && <>
+            {selectedProductId && <p className="po-warning">An unfinished batch is open. Return to Products and save or cancel it before submitting.</p>}
+            {transportDirty && <p className="po-warning">Vehicle or cost changes are unsaved. Save or discard them in Vehicle & costs.</p>}
+            {!lines.length && <div className="po-surface po-empty">No batch lines yet. Return to Products to enter a receipt.</div>}
+            <div className="po-panel-actions"><button type="button" className="po-button po-secondary" onClick={() => goToPanel('products')}><ArrowLeft size={16}/> Back to products</button></div>
           </>}
-        </form>
+          </fieldset>
+        </form>}
       </>}
 
       {/* Automatic PO vs Received Invoice Reconciliation Status & Submitted History */}
-      {selectedPo && <div className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4">
+      {selectedPo && panel === 'receipts' && <div className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4">
         <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-2">
           <ClipboardCheck size={15} className="text-emerald-400" />
-          {t('submittedQueueTitle')} ({submittedInvoices.length})
+          {text('Supplier receipts & GRN history', 'సరఫరాదారు రిసీప్ట్స్ & GRN చరిత్ర')} ({submittedInvoices.length})
         </h2>
 
-        {submittedInvoices.length === 0 ? (
+        {loadingPos ? <p className="text-xs text-zinc-500">Loading receipts...</p> : submittedInvoices.length === 0 ? (
           <p className="text-xs text-zinc-500">No supplier invoices submitted for this PO yet.</p>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
@@ -1225,6 +1307,11 @@ const StockInward: React.FC = () => {
                     </span>
                   </div>
 
+                  <div className="po-receipt-meta">
+                    <span>Invoice date <strong>{formatDateDMY(inspectedInvoice.invoiceDate)}</strong></span>
+                    <span>Received date <strong>{formatDateDMY(inspectedInvoice.receivedDate)}</strong></span>
+                    <span>GRN <strong>{inspectedInvoice.grnNumber || 'Not posted'}</strong></span>
+                  </div>
                   {inspectedInvoice.discrepancySummary?.length > 0 && (
                     <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-200 space-y-0.5">
                       <p className="font-bold text-amber-300">Discrepancies Flagged for Authorized Admin Review:</p>
@@ -1263,6 +1350,8 @@ const StockInward: React.FC = () => {
                                 {it.packageType} ({it.packSize} {formatUnitForDisplay(it.measurementUnit)}) · Batch{' '}
                                 <span className="font-mono text-zinc-200">{it.batchNumber}</span>
                               </div>
+                              <div className="text-zinc-400">Expiry: {formatDateDMY(it.expiryDate)} · MRP: {it.printedMrpPerPackage != null ? '₹' + it.printedMrpPerPackage : it.printedMrpPerPackagePaise != null ? '₹' + (Number(it.printedMrpPerPackagePaise) / 100).toFixed(2) : '—'}</div>
+                              <div className="text-zinc-400">Free / damaged / rejected: {it.freeQtyPackages || 0} / {it.damagedQtyPackages || 0} / {it.rejectedQtyPackages || 0}</div>
                             </td>
                             <td className="py-2 pr-2 text-right font-mono text-zinc-300">{it.orderedPackages}</td>
                             <td className="py-2 pr-2 text-right font-mono font-bold text-white">{it.receivedPackages}</td>
@@ -1298,6 +1387,7 @@ const StockInward: React.FC = () => {
         )}
       </div>}
 
+      </div>
       {/* Printable PO Receiving Checklist Modal */}
       {checklistOpen && selectedPo && (
         <div
@@ -1347,7 +1437,7 @@ const StockInward: React.FC = () => {
                     <th className="border border-slate-400 px-2 py-1.5">S.No</th>
                     <th className="border border-slate-400 px-2 py-1.5">Product &amp; Pack</th>
                     <th className="border border-slate-400 px-2 py-1.5 text-right">Ordered</th>
-                    <th className="border border-slate-400 px-2 py-1.5 text-right">Pending</th>
+                    <th className="border border-slate-400 px-2 py-1.5 text-right">To receive</th>
                     <th className="border border-slate-400 px-2 py-1.5">Received Qty</th>
                     <th className="border border-slate-400 px-2 py-1.5">Manufacturer Batch #</th>
                     <th className="border border-slate-400 px-2 py-1.5">Expiry Date</th>
@@ -1368,7 +1458,7 @@ const StockInward: React.FC = () => {
                         </div>
                       </td>
                       <td className="border border-slate-400 px-2 py-2 text-right font-mono">{it.orderedPackages}</td>
-                      <td className="border border-slate-400 px-2 py-2 text-right font-mono font-bold">{it.pendingPackages}</td>
+                      <td className="border border-slate-400 px-2 py-2 text-right font-mono font-bold">{formatQty(poLineProgress(it).toReceive)}</td>
                       <td className="border border-slate-400 px-2 py-2 min-w-[75px]">&nbsp;</td>
                       <td className="border border-slate-400 px-2 py-2 min-w-[95px]">&nbsp;</td>
                       <td className="border border-slate-400 px-2 py-2 min-w-[80px]">&nbsp;</td>
