@@ -140,7 +140,7 @@ const PAY_STATUS_BADGE: Record<string, string> = {
 const BuyerPayments: React.FC = () => {
   const { user } = useAuth();
   const { t } = useStaffI18n();
-  const canCreate = hasStaffPermission(user, 'buyer_payments:create') || ['owner', 'super_admin', 'shop_manager', 'operations_admin', 'billing_staff'].includes(user?.role || '');
+  const canCreate = hasStaffPermission(user, 'buyer_payments:create');
 
   const [activeTab, setActiveTab] = useState<'transfers' | 'receivables'>('transfers');
   const [loading, setLoading] = useState(true);
@@ -361,6 +361,7 @@ const BuyerPayments: React.FC = () => {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canCreate) return;
     setError(null);
     const numAmt = Number(amount);
     if (!Number.isFinite(numAmt) || numAmt <= 0) {

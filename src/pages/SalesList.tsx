@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import api from '../services/api';
+import { useAuth, hasStaffPermission } from '../context/AuthContext';
 import { useStaffI18n } from '../i18n/staffLabels';
 import {
   extractApiError,
@@ -68,6 +69,11 @@ const MODE_BADGE: Record<string, string> = {
 
 export default function SalesList() {
   const { t } = useStaffI18n();
+  const { user } = useAuth();
+  const canPay = hasStaffPermission(user, 'sales:create');
+  const canReturn = hasStaffPermission(user, 'sales:return:request');
+  const canViewFarmers = hasStaffPermission(user, 'farmers:view');
+  const canViewCultures = hasStaffPermission(user, 'cultures:manage');
 
   const [invoices, setInvoices] = useState<SaleRow[]>([]);
   const [farmers, setFarmers] = useState<any[]>([]);
@@ -96,15 +102,15 @@ export default function SalesList() {
   const loadMeta = useCallback(async () => {
     try {
       const [fRes, cRes] = await Promise.all([
-        api.get('/shop/farmers', { params: { limit: 200 } }),
-        api.get('/shop/cultures', { params: { limit: 200 } }),
+        canViewFarmers ? api.get('/shop/farmers', { params: { limit: 200 } }) : Promise.resolve({ data: [] }),
+        canViewCultures ? api.get('/shop/cultures', { params: { limit: 200 } }) : Promise.resolve({ data: [] }),
       ]);
       setFarmers(Array.isArray(fRes.data) ? fRes.data : fRes.data?.farmers || []);
       setCultures(Array.isArray(cRes.data) ? cRes.data : cRes.data?.items || []);
     } catch {
       // Non-fatal metadata error
     }
-  }, []);
+  }, [canViewFarmers, canViewCultures]);
 
   const fetchSales = useCallback(async () => {
     setLoading(true);
@@ -188,7 +194,7 @@ export default function SalesList() {
 
   const submitPay = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!payTarget) return;
+    if (!canPay || !payTarget) return;
     const amt = Number(payAmount);
     if (!Number.isFinite(amt) || amt <= 0) {
       setPayErr('Enter a valid amount.');
@@ -446,7 +452,7 @@ export default function SalesList() {
                           >
                             <FileText size={12} /> PDF / WA
                           </button>
-                          {inv.status !== 'cancelled' && (
+                          {canReturn && inv.status !== 'cancelled' && (
                             <button
                               type="button"
                               onClick={() => setReturnInvoiceId(inv._id)}
@@ -455,7 +461,7 @@ export default function SalesList() {
                               <RotateCcw size={12} /> Return
                             </button>
                           )}
-                          {bal > 0 && inv.status !== 'cancelled' && (
+                          {canPay && bal > 0 && inv.status !== 'cancelled' && (
                             <button
                               type="button"
                               onClick={() => openPay(inv)}
@@ -481,7 +487,7 @@ export default function SalesList() {
       )}
 
       {/* Staff Return Request Modal */}
-      {returnInvoiceId && (
+      {canReturn && returnInvoiceId && (
         <StaffSaleReturnModal
           invoiceId={returnInvoiceId}
           onClose={() => setReturnInvoiceId(null)}
@@ -490,7 +496,7 @@ export default function SalesList() {
       )}
 
       {/* Collect Payment Modal */}
-      {payTarget && (
+      {canPay && payTarget && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="w-full max-w-sm bg-zinc-900 border border-white/15 rounded-2xl p-5 space-y-4">
             <div className="flex items-center justify-between">

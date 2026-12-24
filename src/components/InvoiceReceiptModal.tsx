@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import api from '../services/api';
+import { useAuth, hasStaffPermission } from '../context/AuthContext';
 import {
   type ReceiptDisplaySummary,
   computeReceiptDisplaySummary,
@@ -136,6 +137,8 @@ function escapeHtml(s: any): string {
 
 export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDelivery, onClose }) => {
   const { t } = useStaffI18n();
+  const { user } = useAuth();
+  const canSendWa = hasStaffPermission(user, 'sales:create');
   const [contract, setContract] = useState<PrintContract | null>(null);
   const [delivery, setDelivery] = useState<WhatsAppDeliveryState | null>(initialDelivery || null);
   const [shareText, setShareText] = useState('');
@@ -153,7 +156,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
       const [printRes, histRes, prepRes] = await Promise.all([
         api.get<PrintContract>(`/shop/sales/${invoiceId}/print`),
         api.get<any>(`/whatsapp/invoices/${invoiceId}/history`).catch(() => ({ data: null })),
-        api.post<any>(`/whatsapp/prepare/invoice/${invoiceId}`, {}).catch(() => ({ data: null })),
+        canSendWa ? api.post<any>(`/whatsapp/prepare/invoice/${invoiceId}`, {}).catch(() => ({ data: null })) : Promise.resolve({ data: null }),
       ]);
       setContract(printRes.data);
       const hist = histRes.data;
@@ -194,7 +197,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
     } finally {
       setLoading(false);
     }
-  }, [invoiceId, initialDelivery]);
+  }, [invoiceId, initialDelivery, canSendWa]);
 
   useEffect(() => {
     loadData();
@@ -369,6 +372,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
   };
 
   const handleSendWhatsApp = async (retry = false) => {
+    if (!canSendWa) return;
     setSendingWa(true);
     try {
       const endpoint = retry ? `/whatsapp/invoices/${invoiceId}/retry` : `/whatsapp/invoices/${invoiceId}`;
@@ -578,7 +582,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                 </button>
                 <button
                   type="button"
-                  disabled={sendingWa || !waMeta.canSend}
+                  disabled={!canSendWa || sendingWa || !waMeta.canSend}
                   onClick={() => handleSendWhatsApp(false)}
                   data-testid="send-whatsapp-btn"
                   title={!waMeta.canSend ? `WhatsApp status is ${waMeta.label}; duplicate send prevented` : undefined}
@@ -587,7 +591,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                   {sendingWa ? <Loader2 size={14} className="animate-spin" /> : <MessageCircle size={14} />}
                   {t('sendWhatsapp')}
                 </button>
-                {waMeta.canRetry && (
+                {canSendWa && waMeta.canRetry && (
                   <button
                     type="button"
                     disabled={sendingWa}

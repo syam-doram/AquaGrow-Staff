@@ -15,7 +15,8 @@ import {
   Sprout,
   Users,
 } from 'lucide-react';
-import { useAuth, canBill, canClose, canStock, isManager } from '../context/AuthContext';
+import { useAuth, hasStaffPermission } from '../context/AuthContext';
+import { canAccessStaffPage } from '../utils/staffAccess';
 import { useStaffI18n } from '../i18n/staffLabels';
 import api from '../services/api';
 import { fmtIstDateTime, fmtPaise, fmtRs, todayIstKey } from '../utils/billingHelpers';
@@ -31,6 +32,9 @@ export default function Dashboard() {
   const { user } = useAuth();
   const { t } = useStaffI18n();
   const role = user?.role || '';
+  const canViewTodaySales = hasStaffPermission(user, 'sales:view');
+  const canBill = canAccessStaffPage(user, '/invoice/cash');
+  const canViewCultures = hasStaffPermission(user, 'cultures:manage');
 
   const [loadingStats, setLoadingStats] = useState(true);
   const [recentBills, setRecentBills] = useState<any[]>([]);
@@ -52,14 +56,13 @@ export default function Dashboard() {
     const load = async () => {
       setLoadingStats(true);
       const todayKey = todayIstKey();
-      const canViewTodaySales = canBill(role);
       const isAdminDash = ['owner', 'admin', 'super_admin', 'finance_admin', 'operations_admin'].includes(role);
       const [salesRes, dashRes, cultRes] = await Promise.allSettled([
         canViewTodaySales
           ? api.get('/shop/sales', { params: { from: todayKey, to: todayKey, limit: 20 } })
           : Promise.resolve({ data: [] }),
         api.get(isAdminDash ? '/shop/dashboard' : '/shop/dashboard/staff-summary'),
-        canViewTodaySales ? api.get('/shop/cultures', { params: { status: 'active' } }) : Promise.resolve({ data: [] }),
+        canViewCultures ? api.get('/shop/cultures', { params: { status: 'active' } }) : Promise.resolve({ data: [] }),
       ]);
 
       if (!active) return;
@@ -112,30 +115,20 @@ export default function Dashboard() {
     return () => {
       active = false;
     };
-  }, [role]);
+  }, [role, canViewTodaySales, canViewCultures]);
 
   const quickLinks = [
-    ...(canBill(role)
-      ? [
-          { path: '/invoice/cash', label: t('navCashBilling'), icon: <Banknote size={20} />, color: 'text-emerald-400' },
-          { path: '/invoice/credit', label: t('navCreditBilling'), icon: <CreditCard size={20} />, color: 'text-amber-400' },
-          { path: '/sales-bills', label: t('navSalesBills'), icon: <ReceiptText size={20} />, color: 'text-sky-400' },
-          { path: '/credit', label: t('navCreditCollection'), icon: <IndianRupee size={20} />, color: 'text-purple-400' },
-        ]
-      : []),
-    ...(canStock(role)
-      ? [{ path: '/stock-inward', label: t('navStockInward'), icon: <PackagePlus size={20} />, color: 'text-orange-400' }]
-      : []),
+    { path: '/invoice/cash', label: t('navCashBilling'), icon: <Banknote size={20} />, color: 'text-emerald-400' },
+    { path: '/invoice/credit', label: t('navCreditBilling'), icon: <CreditCard size={20} />, color: 'text-amber-400' },
+    { path: '/sales-bills', label: t('navSalesBills'), icon: <ReceiptText size={20} />, color: 'text-sky-400' },
+    { path: '/credit', label: t('navCreditCollection'), icon: <IndianRupee size={20} />, color: 'text-purple-400' },
+    { path: '/stock-inward', label: t('navStockInward'), icon: <PackagePlus size={20} />, color: 'text-orange-400' },
     { path: '/products', label: t('navProducts'), icon: <Package size={20} />, color: 'text-cyan-400' },
     { path: '/farmers', label: t('navFarmers'), icon: <Users size={20} />, color: 'text-indigo-400' },
     { path: '/cultures', label: t('navCultures'), icon: <Sprout size={20} />, color: 'text-lime-400' },
-    ...(canClose(role)
-      ? [{ path: '/day-close', label: t('navDayClose'), icon: <ClipboardCheck size={20} />, color: 'text-teal-400' }]
-      : []),
-    ...(isManager(role)
-      ? [{ path: '/statement', label: t('navStatement'), icon: <BookOpen size={20} />, color: 'text-zinc-300' }]
-      : []),
-  ];
+    { path: '/day-close', label: t('navDayClose'), icon: <ClipboardCheck size={20} />, color: 'text-teal-400' },
+    { path: '/statement', label: t('navStatement'), icon: <BookOpen size={20} />, color: 'text-zinc-300' },
+  ].filter(item => canAccessStaffPage(user, item.path));
 
   return (
     <div className="space-y-6 staff-dashboard">
@@ -151,7 +144,7 @@ export default function Dashboard() {
           </p>
         </div>
 
-        {canBill(role) && (
+        {canBill && (
           <div className="flex gap-2">
             <Link
               to="/invoice/cash"
@@ -170,7 +163,7 @@ export default function Dashboard() {
       </div>
 
       {/* Stats */}
-      <div className="staff-stat-grid">
+      {canViewTodaySales && <div className="staff-stat-grid">
         {[
           { label: "Today's Bills (IST)", value: todaySummary.count, icon: <FileText size={18} />, bg: 'bg-blue-500/10', accent: 'text-blue-400' },
           { label: "Today's Total Sales", value: fmtPaise(todaySummary.revenuePaise), icon: <IndianRupee size={18} />, bg: 'bg-emerald-500/10', accent: 'text-emerald-400' },
@@ -189,7 +182,7 @@ export default function Dashboard() {
             <p className="text-xs text-zinc-500 mt-0.5">{card.label}</p>
           </div>
         ))}
-      </div>
+      </div>}
 
       {/* Quick Actions */}
       <div>
@@ -212,12 +205,12 @@ export default function Dashboard() {
       </div>
 
       {/* Recent Bills Today */}
-      <div>
+      {canViewTodaySales && <div>
         <div className="flex items-center justify-between mb-3">
           <h2 className="text-xs font-semibold text-zinc-400 uppercase tracking-widest">
-            Today's Bills · {dashExtra.activeCultures} Active Cultures
+            Today's Bills{canViewCultures && <> · {dashExtra.activeCultures} Active Cultures</>}
           </h2>
-          {canBill(role) && <Link
+          {canViewTodaySales && <Link
             to="/sales-bills"
             className="flex items-center gap-1 text-xs text-emerald-400 hover:text-emerald-300 transition-colors"
           >
@@ -234,7 +227,7 @@ export default function Dashboard() {
             <div className="staff-empty-state text-center text-zinc-500">
               <ReceiptText size={36} className="mx-auto text-zinc-400 mb-3" />
               <p className="text-base font-semibold text-white">No bills created today</p>
-              {canBill(role) && <Link to="/invoice/cash" className="inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-xl bg-emerald-500 text-white font-semibold text-sm"> <Banknote size={16} /> {t('navCashBilling')}</Link>}
+              {canBill && <Link to="/invoice/cash" className="inline-flex items-center gap-2 mt-4 px-4 py-2 rounded-xl bg-emerald-500 text-white font-semibold text-sm"> <Banknote size={16} /> {t('navCashBilling')}</Link>}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -265,7 +258,7 @@ export default function Dashboard() {
             </div>
           )}
         </div>
-      </div>
+      </div>}
     </div>
   );
 }

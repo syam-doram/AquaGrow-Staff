@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { useAuth, canStock, canBill, canClose, isManager, canOperateHarvests, canAccessBuyerPayments } from '../context/AuthContext';
+import { useAuth } from '../context/AuthContext';
+import { canAccessStaffPage } from '../utils/staffAccess';
 import {
   LayoutDashboard, PackagePlus, Package,
   CreditCard, ClipboardCheck, Sprout, FileText, LogOut, UserCheck,
@@ -12,25 +13,24 @@ interface NavItem {
   path: string;
   labelKey: StaffLabelKey;
   icon: React.FC<any>;
-  show: (role: string, user?: any) => boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { path: '/',               labelKey: 'navDashboard',        icon: LayoutDashboard, show: () => true },
-  { path: '/invoice/cash',   labelKey: 'navCashBilling',      icon: Banknote,        show: canBill },
-  { path: '/invoice/credit', labelKey: 'navCreditBilling',    icon: CreditCard,      show: canBill },
-  { path: '/sales-bills',    labelKey: 'navSalesBills',       icon: ReceiptText,     show: canBill },
-  { path: '/stock-inward',   labelKey: 'navStockInward',      icon: PackagePlus,     show: canStock },
-  { path: '/products',       labelKey: 'navProducts',         icon: Package,         show: () => true },
-  { path: '/cultures',       labelKey: 'navCultures',         icon: Sprout,          show: () => true },
-  { path: '/credit',         labelKey: 'navCreditCollection', icon: IndianRupee,     show: canBill },
-  { path: '/payments',       labelKey: 'navPayments',         icon: CreditCard,      show: canBill },
-  { path: '/farmers',        labelKey: 'navFarmers',          icon: Users,           show: () => true },
-  { path: '/buyers',         labelKey: 'navBuyers',           icon: UserCheck,       show: () => true },
-  { path: '/day-close',      labelKey: 'navDayClose',         icon: ClipboardCheck,  show: canClose },
-  { path: '/harvests',       labelKey: 'navHarvestManagement', icon: Sprout,         show: (_r, u) => canOperateHarvests(u) },
-  { path: '/buyer-payments', labelKey: 'navBuyerPayments',     icon: Wallet,         show: (_r, u) => canAccessBuyerPayments(u) },
-  { path: '/statement',      labelKey: 'navStatement',        icon: FileText,        show: isManager },
+  { path: '/',               labelKey: 'navDashboard',        icon: LayoutDashboard },
+  { path: '/invoice/cash',   labelKey: 'navCashBilling',      icon: Banknote },
+  { path: '/invoice/credit', labelKey: 'navCreditBilling',    icon: CreditCard },
+  { path: '/sales-bills',    labelKey: 'navSalesBills',       icon: ReceiptText },
+  { path: '/stock-inward',   labelKey: 'navStockInward',      icon: PackagePlus },
+  { path: '/products',       labelKey: 'navProducts',         icon: Package },
+  { path: '/cultures',       labelKey: 'navCultures',         icon: Sprout },
+  { path: '/credit',         labelKey: 'navCreditCollection', icon: IndianRupee },
+  { path: '/payments',       labelKey: 'navPayments',         icon: CreditCard },
+  { path: '/farmers',        labelKey: 'navFarmers',          icon: Users },
+  { path: '/buyers',         labelKey: 'navBuyers',           icon: UserCheck },
+  { path: '/day-close',      labelKey: 'navDayClose',         icon: ClipboardCheck },
+  { path: '/harvests',       labelKey: 'navHarvestManagement', icon: Sprout },
+  { path: '/buyer-payments', labelKey: 'navBuyerPayments',     icon: Wallet },
+  { path: '/statement',      labelKey: 'navStatement',        icon: FileText },
 ];
 
 const NAV_GROUPS = [
@@ -48,7 +48,7 @@ const Layout: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const role = user?.role || '';
-  const visibleItems = NAV_ITEMS.filter(item => item.show(role, user));
+  const visibleItems = NAV_ITEMS.filter(item => canAccessStaffPage(user, item.path));
   const initials = (user?.name ?? 'S').split(' ').map(n => n[0]).join('').slice(0, 2).toUpperCase();
   const activePath = (path: string) => location.pathname === path || (path !== '/' && location.pathname.startsWith(path + '/'));
 

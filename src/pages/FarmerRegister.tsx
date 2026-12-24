@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Banknote, CheckCircle, FileText, Loader2, MapPin, Phone, Plus, Search, Users, X } from 'lucide-react';
 import api from '../services/api';
+import { useAuth, hasStaffPermission } from '../context/AuthContext';
 import { FarmerCashAdvancePanel } from '../components/FarmerCashAdvancePanel';
 import { FarmerPurchaseHistoryPanel } from '../components/FarmerPurchaseHistoryPanel';
 import { extractApiError } from '../utils/billingHelpers';
@@ -19,6 +20,8 @@ interface ShopFarmerItem {
 }
 
 export default function FarmerRegister() {
+  const { user } = useAuth();
+  const canRegister = hasStaffPermission(user, 'farmers:create');
   const [farmers, setFarmers] = useState<ShopFarmerItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
@@ -67,6 +70,7 @@ export default function FarmerRegister() {
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canRegister) return;
     setFormErr('');
     if (!name.trim()) {
       setFormErr('Name is required.');
@@ -110,7 +114,7 @@ export default function FarmerRegister() {
         </div>
       )}
 
-      {showModal && (
+      {canRegister && showModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-zinc-900 border border-white/15 rounded-2xl w-full max-w-md p-5 space-y-4">
             <div className="flex items-center justify-between">
@@ -211,12 +215,12 @@ export default function FarmerRegister() {
           </h1>
           <p className="text-sm text-zinc-500 mt-0.5">{farmers.length} registered Shop ERP accounts</p>
         </div>
-        <button
+        {canRegister && <button
           onClick={() => setShowModal(true)}
           className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold transition shadow-lg shadow-emerald-500/20"
         >
           <Plus size={16} /> Register Customer / Farmer
-        </button>
+        </button>}
       </div>
 
       <div className="relative">

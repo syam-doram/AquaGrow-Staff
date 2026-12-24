@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Banknote, CheckCircle2, Loader2, Plus } from 'lucide-react';
 import api from '../services/api';
+import { useAuth, hasStaffPermission } from '../context/AuthContext';
 import { extractApiError, fmtIstDate, fmtRs } from '../utils/billingHelpers';
 
 export interface FarmerCashAdvancePanelProps {
@@ -14,6 +15,8 @@ export const FarmerCashAdvancePanel: React.FC<FarmerCashAdvancePanelProps> = ({
   farmerName,
   fixedCultureId,
 }) => {
+  const { user } = useAuth();
+  const canRequest = hasStaffPermission(user, 'farmers:advances:request');
   const [advances, setAdvances] = useState<any[]>([]);
   const [cultures, setCultures] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,7 +65,7 @@ export const FarmerCashAdvancePanel: React.FC<FarmerCashAdvancePanelProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submitting) return;
+    if (!canRequest || submitting) return;
     const amt = Number(amount);
     if (!Number.isFinite(amt) || amt <= 0 || !purpose.trim()) {
       setError('Enter a valid positive amount and purpose.');
@@ -118,13 +121,13 @@ export const FarmerCashAdvancePanel: React.FC<FarmerCashAdvancePanelProps> = ({
             Approved Disbursed: {fmtRs(approvedSum / 100)} · Pending Verification: {pendingCount}
           </p>
         </div>
-        <button
+        {canRequest && <button
           type="button"
           onClick={() => setShowForm((v) => !v)}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold"
         >
           <Plus size={13} /> {showForm ? 'Close Form' : 'Request Cash Advance'}
-        </button>
+        </button>}
       </div>
 
       {error && (
@@ -136,7 +139,7 @@ export const FarmerCashAdvancePanel: React.FC<FarmerCashAdvancePanelProps> = ({
         </div>
       )}
 
-      {showForm && (
+      {canRequest && showForm && (
         <form onSubmit={handleSubmit} className="p-3.5 rounded-xl bg-white/5 border border-white/10 space-y-3">
           <p className="text-[11px] text-amber-300">
             Staff submissions enter strictly as Pending Verification. Financial Admin authorization is required before ledger debit &amp; disbursement.

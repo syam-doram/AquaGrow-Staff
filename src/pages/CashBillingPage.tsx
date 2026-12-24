@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import api from '../services/api';
+import { useAuth, hasStaffPermission } from '../context/AuthContext';
 import { useStaffI18n } from '../i18n/staffLabels';
 import {
   AdditionalDiscountMode,
@@ -53,6 +54,8 @@ interface CustomerRecord {
 
 export default function CashBillingPage() {
   const { t } = useStaffI18n();
+  const { user } = useAuth();
+  const canRegister = hasStaffPermission(user, 'farmers:create');
 
   const [customerMode, setCustomerMode] = useState<CashCustomerMode>('existing');
   const [products, setProducts] = useState<StaffProduct[]>([]);
@@ -155,6 +158,7 @@ export default function CashBillingPage() {
   }, [customerMode, selectedCustomer, walkInWhatsappOptIn, walkInWhatsapp]);
 
   const handleSaveNewCustomer = async () => {
+    if (!canRegister) return;
     setError('');
     setInfoNotice('');
     if (!newName.trim()) {
@@ -450,7 +454,7 @@ export default function CashBillingPage() {
                 { id: 'new' as const, label: t('newCustomer'), icon: UserPlus },
                 { id: 'existing' as const, label: t('existingCustomer'), icon: Users },
                 { id: 'walk_in' as const, label: t('walkInCustomer'), icon: Smartphone },
-              ].map(({ id, label, icon: Icon }) => (
+              ].filter(({ id }) => id !== 'new' || canRegister).map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
                   type="button"

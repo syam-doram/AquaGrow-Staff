@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { canReceiveStock } from '../utils/staffAccess';
 import { useStaffI18n } from '../i18n/staffLabels';
 import {
   computeLineDifferenceWarnings,
@@ -77,9 +78,10 @@ const RECON_STYLES: Record<string, string> = {
 };
 
 const StockInward: React.FC = () => {
-  const { t } = useStaffI18n();
+  const { t, lang } = useStaffI18n();
   const { user } = useAuth();
   const isFinancialUser = isFinancialStaffRole(user?.role);
+  const canReceive = canReceiveStock(user);
 
   // Master data from Admin (no free-text suppliers or duplicate product creation)
   const [suppliers, setSuppliers] = useState<any[]>([]);
@@ -89,6 +91,7 @@ const StockInward: React.FC = () => {
   const [submittedInvoices, setSubmittedInvoices] = useState<any[]>([]);
   const [loadingBootstrap, setLoadingBootstrap] = useState(true);
   const [loadingPos, setLoadingPos] = useState(false);
+  const [poRefresh, setPoRefresh] = useState(0);
 
   // Strict cascading selection state: Supplier -> Pending PO -> Company/Brand -> Category -> Product
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
@@ -147,6 +150,7 @@ const StockInward: React.FC = () => {
     if (!selectedSupplierId) {
       setPendingPos([]);
       setSelectedPoId('');
+      setLoadingPos(false);
       return;
     }
     let cancelled = false;
@@ -169,7 +173,7 @@ const StockInward: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [selectedSupplierId]);
+  }, [selectedSupplierId, poRefresh]);
 
   const selectedPo = useMemo(
     () => pendingPos.find((po) => String(po._id) === String(selectedPoId)) || null,
@@ -240,6 +244,7 @@ const StockInward: React.FC = () => {
 
   const handleSelectSupplier = (supId: string) => {
     setSelectedSupplierId(supId);
+    setPendingPos([]);
     setSelectedPoId('');
     setSelectedCompanyId('');
     setSelectedCategory('');
@@ -338,6 +343,7 @@ const StockInward: React.FC = () => {
   }, [selectedProduct, selectedPoItem, draft, currentCumulativeForProduct, isFinancialUser]);
 
   const handleAddOrUpdateLine = () => {
+    if (!canReceive) return;
     setError('');
     if (!selectedPo) {
       setError('Please select a Supplier and Pending Purchase Order first.');
@@ -418,6 +424,7 @@ const StockInward: React.FC = () => {
   };
 
   const handleEditLine = (line: StagedInvoiceLine) => {
+    if (!canReceive) return;
     setEditingTempId(line.tempId);
     if (line.companyId) setSelectedCompanyId(String(line.companyId));
     if (line.category) setSelectedCategory(line.category);
@@ -444,6 +451,7 @@ const StockInward: React.FC = () => {
   };
 
   const handleRemoveLine = (tempId: string) => {
+    if (!canReceive) return;
     setLines((prev) => prev.filter((l) => l.tempId !== tempId));
     if (editingTempId === tempId) {
       setEditingTempId(null);
@@ -453,8 +461,9 @@ const StockInward: React.FC = () => {
 
   const handleSubmitInvoice = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!canReceive) return;
     setError('');
-    if (!selectedSupplierId || !selectedPoId) {
+    if (loadingPos || !selectedSupplierId || !selectedPo) {
       setError('Select an active Supplier and Pending Purchase Order before submitting.');
       return;
     }
@@ -553,12 +562,16 @@ const StockInward: React.FC = () => {
         </div>
         <button
           type="button"
-          onClick={() => void loadBootstrapAndQueue()}
+          onClick={() => { void loadBootstrapAndQueue(); setPoRefresh(value => value + 1); }}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition-colors"
         >
           <RefreshCw size={13} /> Refresh Masters &amp; POs
         </button>
       </div>
+
+      {!canReceive && <div role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+        {lang === 'te' ? 'చూడటానికి మాత్రమే అనుమతి ఉంది. స్టాక్ రిసీవ్ చేయడానికి అడ్మిన్ అనుమతి అవసరం.' : 'View only. Ask your admin for purchases:receive to submit stock receipts.'}
+      </div>}
 
       {/* Review Gate Notice */}
       <div className="bg-blue-950/50 border border-blue-500/30 rounded-xl px-4 py-3 text-xs text-blue-200 flex items-center gap-2.5">
@@ -604,7 +617,7 @@ const StockInward: React.FC = () => {
           {/* STEP 1 & 2: Strict Supplier -> Pending Purchase Order Selection + Single Invoice Header */}
           <div className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4">
             <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-              {t('invoiceHeaderTitle')}
+              {canReceive ? t('invoiceHeaderTitle') : t('stepPendingPo')}
             </h2>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -707,6 +720,7 @@ const StockInward: React.FC = () => {
             )}
 
             {/* Invoice Header Fields */}
+            {canReceive && <>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
               <div>
                 <label className="block text-xs font-medium text-zinc-400 mb-1">Supplier Invoice No *</label>
@@ -792,9 +806,11 @@ const StockInward: React.FC = () => {
                 )}
               </div>
             )}
+            </>}
           </div>
 
           {/* STEP 3 -> 4 -> 5: Company/Brand -> Category -> Admin Product Master -> Batch Entry */}
+          {canReceive && <>
           <div className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4">
             <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
               {editingTempId ? 'Edit Product / Batch Line' : 'Add Product & Batch Line (Multi-Product / Multi-Batch Supported)'}
@@ -1223,7 +1239,7 @@ const StockInward: React.FC = () => {
               <div className="flex justify-end pt-2">
                 <button
                   type="submit"
-                  disabled={submitting}
+                  disabled={submitting || loadingPos || !selectedPo}
                   data-testid="inward-submit-invoice-btn"
                   className="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-white text-sm font-bold transition-colors"
                 >
@@ -1232,6 +1248,7 @@ const StockInward: React.FC = () => {
               </div>
             </div>
           )}
+          </>}
         </form>
       )}
 
