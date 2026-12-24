@@ -15,13 +15,12 @@ import {
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
-import { canReceiveStock } from '../utils/staffAccess';
+import StaffPoLogistics from "../components/StaffPoLogistics";
+import { canReceiveStock, hasStaffPermission } from '../utils/staffAccess';
 import { useStaffI18n } from '../i18n/staffLabels';
 import {
   computeLineDifferenceWarnings,
-  filterCatalogByBrandAndCategory,
   formatDateDMY,
-  getCategoriesForBrand,
   getIstDateKey,
   isFinancialStaffRole,
   type CascadeProductItem,
@@ -81,23 +80,27 @@ const StockInward: React.FC = () => {
   const { t, lang } = useStaffI18n();
   const { user } = useAuth();
   const isFinancialUser = isFinancialStaffRole(user?.role);
-  const canReceive = canReceiveStock(user);
+  const [tab, setTab] = useState<"present" | "history">("present");
+  const [search, setSearch] = useState("");
+  const canReceive = canReceiveStock(user) && tab === "present";
+  const canLogistics = hasStaffPermission(user, "purchases:logistics:manage") && tab === "present";
 
   // Master data from Admin (no free-text suppliers or duplicate product creation)
   const [suppliers, setSuppliers] = useState<any[]>([]);
   const [companies, setCompanies] = useState<any[]>([]);
   const [products, setProducts] = useState<CascadeProductItem[]>([]);
   const [pendingPos, setPendingPos] = useState<any[]>([]);
+  const [historyPos, setHistoryPos] = useState<any[]>([]);
   const [submittedInvoices, setSubmittedInvoices] = useState<any[]>([]);
   const [loadingBootstrap, setLoadingBootstrap] = useState(true);
   const [loadingPos, setLoadingPos] = useState(false);
   const [poRefresh, setPoRefresh] = useState(0);
 
-  // Strict cascading selection state: Supplier -> Pending PO -> Company/Brand -> Category -> Product
+  // PO-first selection; derive supplier and product context from the selected order.
   const [selectedSupplierId, setSelectedSupplierId] = useState('');
   const [selectedPoId, setSelectedPoId] = useState('');
+  const activeReader = React.useRef<FileReader | null>(null);
   const [selectedCompanyId, setSelectedCompanyId] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('');
   const [selectedProductId, setSelectedProductId] = useState('');
 
   // Single supplier invoice header (entered once)
@@ -125,15 +128,17 @@ const StockInward: React.FC = () => {
     setLoadingBootstrap(true);
     setError('');
     try {
-      const [bootRes, invRes] = await Promise.all([
+      const [bootRes, pendingRes, historyRes] = await Promise.all([
         api.get('/shop/stock-inward/bootstrap'),
-        api.get('/shop/stock-inward/invoices'),
+        api.get('/shop/stock-inward/pending-pos'),
+        api.get('/shop/stock-inward/history-pos'),
       ]);
       const boot = bootRes.data || {};
       setSuppliers(Array.isArray(boot.suppliers) ? boot.suppliers : []);
       setCompanies(Array.isArray(boot.companies) ? boot.companies : []);
       setProducts(Array.isArray(boot.products) ? boot.products : []);
-      setSubmittedInvoices(Array.isArray(invRes.data) ? invRes.data : []);
+      setPendingPos(Array.isArray(pendingRes.data) ? pendingRes.data : []);
+      setHistoryPos(Array.isArray(historyRes.data) ? historyRes.data : []);
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Failed to load supplier & catalog masters.');
     } finally {
@@ -145,52 +150,26 @@ const StockInward: React.FC = () => {
     void loadBootstrapAndQueue();
   }, [loadBootstrapAndQueue]);
 
-  // Step 2: Load pending POs strictly filtered by selected Supplier
   useEffect(() => {
-    if (!selectedSupplierId) {
-      setPendingPos([]);
-      setSelectedPoId('');
-      setLoadingPos(false);
-      return;
-    }
+    setSubmittedInvoices([]);
+    setInspectedInvoice(null);
+    if (!selectedPoId) return;
     let cancelled = false;
     setLoadingPos(true);
-    api
-      .get('/shop/stock-inward/pending-pos', { params: { supplierId: selectedSupplierId } })
-      .then((res) => {
-        if (!cancelled) {
-          setPendingPos(Array.isArray(res.data) ? res.data : []);
-        }
-      })
-      .catch((err) => {
-        if (!cancelled) {
-          setError(err?.response?.data?.error || 'Failed to fetch pending Purchase Orders for supplier.');
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingPos(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedSupplierId, poRefresh]);
+    api.get('/shop/stock-inward/invoices', { params: { purchaseOrderId: selectedPoId } })
+      .then(({ data }) => { if (!cancelled) setSubmittedInvoices(Array.isArray(data) ? data : []); })
+      .catch(err => { if (!cancelled) setError(err?.response?.data?.error || 'Unable to load PO receipts.'); })
+      .finally(() => { if (!cancelled) setLoadingPos(false); });
+    return () => { cancelled = true; };
+  }, [selectedPoId, poRefresh]);
 
-  const selectedPo = useMemo(
-    () => pendingPos.find((po) => String(po._id) === String(selectedPoId)) || null,
-    [pendingPos, selectedPoId]
-  );
-
-  // Step 4: Categories filtered by selected Company / Brand
-  const availableCategories = useMemo(
-    () => getCategoriesForBrand(products, companies, selectedCompanyId),
-    [products, companies, selectedCompanyId]
-  );
-
-  // Step 5: Products filtered by selected Company/Brand AND Category (strictly Admin Product Master)
-  const filteredProducts = useMemo(
-    () => filterCatalogByBrandAndCategory(products, companies, selectedCompanyId, selectedCategory),
-    [products, companies, selectedCompanyId, selectedCategory]
-  );
+  const currentPos = tab === 'present' ? pendingPos : historyPos;
+  const selectedPo = currentPos.find(po => String(po._id) === selectedPoId) || null;
+  const supplierName = (po: any) => po.supplierName || po.supplierId?.name ||
+    suppliers.find(s => String(s._id) === String(po.supplierId?._id || po.supplierId))?.name || 'Supplier';
+  const visiblePos = currentPos.filter(po =>
+    [po.poNumber, supplierName(po), po.status].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  const filteredProducts = products.filter(p => (selectedPo?.items || []).some((it: any) => String(it.productId) === String(p._id)));
 
   const selectedProduct = useMemo(
     () => products.find((p) => String(p._id) === String(selectedProductId)) || null,
@@ -242,39 +221,28 @@ const StockInward: React.FC = () => {
     [isFinancialUser]
   );
 
-  const handleSelectSupplier = (supId: string) => {
-    setSelectedSupplierId(supId);
-    setPendingPos([]);
-    setSelectedPoId('');
-    setSelectedCompanyId('');
-    setSelectedCategory('');
-    setSelectedProductId('');
-    setLines([]);
-    setDraft(emptyDraft());
-    setSubmittedResult(null);
+  const clearPo = () => {
+    if (submitting) return false;
+    if ((lines.length || selectedProductId || invoiceNumber || invoiceNotes || attachmentUrl) &&
+      !window.confirm('Discard unsaved receipt details?')) return false;
+    activeReader.current?.abort();
+    setSelectedPoId(''); setSelectedSupplierId('');
+    setSelectedCompanyId(''); setSelectedProductId('');
+    setLines([]); setDraft(emptyDraft()); setEditingTempId(null);
+    setInvoiceNumber(''); setInvoiceDate(getIstDateKey()); setReceivedDate(getIstDateKey());
+    setInvoiceNotes(''); setAttachmentUrl(''); setAttachmentName('');
+    setStaffFlaggedCommercialIssue(false); setStaffCommercialIssueNote('');
+    setSubmittedResult(null); setInspectedInvoice(null); setChecklistOpen(false);
+    setSubmittedInvoices([]); setError(''); setLoadingPos(false);
+    return true;
   };
-
-  const handleSelectPo = (poId: string) => {
-    setSelectedPoId(poId);
-    setSelectedCompanyId('');
-    setSelectedCategory('');
-    setSelectedProductId('');
-    setLines([]);
-    setDraft(emptyDraft());
-    setSubmittedResult(null);
+  const handleSelectPo = (po: any) => {
+    if (!clearPo()) return;
+    setSelectedPoId(String(po._id));
+    setSelectedSupplierId(String(po.supplierId?._id || po.supplierId || ''));
   };
-
-  const handleSelectCompany = (compId: string) => {
-    setSelectedCompanyId(compId);
-    setSelectedCategory('');
-    setSelectedProductId('');
-    setDraft(emptyDraft());
-  };
-
-  const handleSelectCategory = (cat: string) => {
-    setSelectedCategory(cat);
-    setSelectedProductId('');
-    setDraft(emptyDraft());
+  const switchTab = (next: 'present' | 'history') => {
+    if (next !== tab && clearPo()) { setTab(next); setSearch(''); }
   };
 
   const handleSelectProduct = (prodId: string) => {
@@ -286,6 +254,7 @@ const StockInward: React.FC = () => {
       return;
     }
     const poItem = (selectedPo?.items || []).find((it: any) => String(it.productId) === String(prodId)) || null;
+    setSelectedCompanyId(String(prod.companyId || poItem?.companyId || ""));
     applyProductDefaults(prod, poItem);
   };
 
@@ -304,7 +273,9 @@ const StockInward: React.FC = () => {
       return;
     }
     setAttachmentName(file.name);
+    activeReader.current?.abort();
     const reader = new FileReader();
+    activeReader.current = reader;
     reader.onload = () => {
       if (typeof reader.result === 'string') {
         setAttachmentUrl(reader.result);
@@ -427,7 +398,6 @@ const StockInward: React.FC = () => {
     if (!canReceive) return;
     setEditingTempId(line.tempId);
     if (line.companyId) setSelectedCompanyId(String(line.companyId));
-    if (line.category) setSelectedCategory(line.category);
     setSelectedProductId(line.productId);
     setDraft({
       receivedPackages: String(line.receivedPackages),
@@ -530,6 +500,7 @@ const StockInward: React.FC = () => {
       setSubmittedResult(data);
       setInspectedInvoice(data);
       setLines([]);
+      setDraft(emptyDraft()); setSelectedProductId(''); setEditingTempId(null);
       setInvoiceNumber('');
       setInvoiceNotes('');
       setStaffFlaggedCommercialIssue(false);
@@ -537,11 +508,7 @@ const StockInward: React.FC = () => {
       setAttachmentUrl('');
       setAttachmentName('');
       await loadBootstrapAndQueue();
-      // Refresh pending PO list to show in-review counts
-      const poRes = await api.get('/shop/stock-inward/pending-pos', {
-        params: { supplierId: selectedSupplierId },
-      });
-      setPendingPos(Array.isArray(poRes.data) ? poRes.data : []);
+      setPoRefresh(v => v + 1);
     } catch (err: any) {
       setError(err?.response?.data?.error || 'Failed to submit supplier invoice for review.');
     } finally {
@@ -569,8 +536,8 @@ const StockInward: React.FC = () => {
         </button>
       </div>
 
-      {!canReceive && <div role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
-        {lang === 'te' ? 'చూడటానికి మాత్రమే అనుమతి ఉంది. స్టాక్ రిసీవ్ చేయడానికి అడ్మిన్ అనుమతి అవసరం.' : 'View only. Ask your admin for purchases:receive to submit stock receipts.'}
+      {tab === "present" && !canReceive && <div role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
+        {lang === 'te' ? 'చూడటానికి మాత్రమే అనుమతి ఉంది. స్టాక్ రిసీవ్ చేయడానికి అడ్మిన్ అనుమతి అవసరం.' : 'Receipt submission requires purchases:receive. Vehicle updates have separate logistics permissions.'}
       </div>}
 
       {/* Review Gate Notice */}
@@ -608,69 +575,38 @@ const StockInward: React.FC = () => {
         </div>
       )}
 
-      {loadingBootstrap ? (
-        <div className="bg-zinc-900 border border-white/8 rounded-2xl p-8 text-center text-sm text-zinc-400">
-          Loading active Admin suppliers, brands &amp; product catalog...
+      <div className="flex gap-2 border-b border-white/10 pb-2">
+        {(['present', 'history'] as const).map(key => <button key={key} type="button" disabled={submitting}
+          onClick={() => switchTab(key)} className={`px-4 py-2 rounded-lg text-sm font-bold ${tab === key ? 'bg-emerald-600 text-white' : 'bg-zinc-900 text-zinc-400 hover:text-white'}`}>
+          {key === 'present' ? (lang === 'te' ? 'ప్రస్తుతం' : 'Present') : (lang === 'te' ? 'చరిత్ర' : 'History')}
+          <span className="ml-2 text-xs">{key === 'present' ? pendingPos.length : historyPos.length}</span>
+        </button>)}
+      </div>
+      {loadingBootstrap && !selectedPo ? <div className="p-8 text-center text-zinc-400">Loading purchase orders...</div> : !selectedPo ? (
+        <section className="space-y-3">
+          <input aria-label="Search purchase orders" placeholder="Search PO number, supplier or status" value={search}
+            onChange={e => setSearch(e.target.value)} className="w-full max-w-md bg-zinc-950 border border-white/15 rounded-xl px-4 py-3 text-sm text-white" />
+          {visiblePos.length === 0 && <p className="text-sm text-zinc-400 p-6">No {tab === 'present' ? 'open' : 'completed or cancelled'} purchase orders found.</p>}
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+            {visiblePos.map(po => <button key={po._id} type="button" onClick={() => handleSelectPo(po)}
+              className="text-left rounded-2xl bg-zinc-900 border border-white/10 hover:border-emerald-500/60 p-4 space-y-3">
+              <div className="flex justify-between items-center gap-2"><strong className="text-white font-mono">{po.poNumber}</strong><span className="text-xs text-emerald-300">{po.status}</span></div>
+              <div className="text-sm text-zinc-200">{supplierName(po)}</div>
+              <div className="text-xs text-zinc-400">{formatDateDMY(po.orderDate || po.createdAt)} · {po.items?.length || 0} products</div>
+              <div className="grid grid-cols-3 text-xs gap-2"><span>Ordered <b className="block text-white">{(po.items || []).reduce((n: number, i: any) => n + Number(i.orderedPackages || 0), 0)}</b></span><span>Received <b className="block text-white">{(po.items || []).reduce((n: number, i: any) => n + Number(i.receivedPackages || 0), 0)}</b></span><span>Pending <b className="block text-amber-300">{(po.items || []).reduce((n: number, i: any) => n + Number(i.pendingPackages || 0), 0)}</b></span></div>
+              <div className="text-xs text-emerald-400 font-semibold">Open PO →</div>
+            </button>)}
+          </div>
+        </section>
+      ) : <>
+        <div className="flex items-center flex-wrap gap-3">
+          <button type="button" disabled={submitting} onClick={clearPo} className="px-3 py-2 rounded-lg border border-white/15 text-sm text-zinc-200">← {tab === 'present' ? 'Present' : 'History'}</button>
+          <div><h2 className="text-lg font-bold text-white">{selectedPo.poNumber}</h2><p className="text-xs text-zinc-400">{supplierName(selectedPo)} · {selectedPo.status}</p></div>
         </div>
-      ) : (
+        <StaffPoLogistics key={selectedPoId} poId={selectedPoId} canEdit={canLogistics} onSaved={() => { void loadBootstrapAndQueue(); }} />
         <form onSubmit={handleSubmitInvoice} className="space-y-5">
-          {/* STEP 1 & 2: Strict Supplier -> Pending Purchase Order Selection + Single Invoice Header */}
           <div className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
-              {canReceive ? t('invoiceHeaderTitle') : t('stepPendingPo')}
-            </h2>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                  {t('stepSupplier')}
-                </label>
-                <select
-                  required
-                  data-testid="inward-supplier-select"
-                  value={selectedSupplierId}
-                  onChange={(e) => handleSelectSupplier(e.target.value)}
-                  className="w-full bg-zinc-950 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500"
-                >
-                  <option value="">-- Select Registered Active Supplier --</option>
-                  {suppliers.map((s) => (
-                    <option key={s._id} value={s._id}>
-                      {s.name} {s.code ? `(${s.code})` : ''}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">
-                  {t('stepPendingPo')}
-                </label>
-                <select
-                  required
-                  disabled={!selectedSupplierId || loadingPos}
-                  data-testid="inward-po-select"
-                  value={selectedPoId}
-                  onChange={(e) => handleSelectPo(e.target.value)}
-                  className="w-full bg-zinc-950 border border-white/15 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 disabled:opacity-50"
-                >
-                  <option value="">
-                    {!selectedSupplierId
-                      ? '-- Select Supplier First --'
-                      : loadingPos
-                        ? 'Loading pending POs...'
-                        : pendingPos.length === 0
-                          ? 'No Pending POs for this Supplier'
-                          : '-- Select Pending Purchase Order --'}
-                  </option>
-                  {pendingPos.map((po) => (
-                    <option key={po._id} value={po._id}>
-                      {po.poNumber} · {formatDateDMY(po.orderDate || po.createdAt)} · {po.status} ({po.items?.length || 0} items)
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
+            <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-400">PO products &amp; receiving</h2>
             {/* Selected PO Ordered vs Pending Overview */}
             {selectedPo && (
               <div className="bg-zinc-950/90 border border-emerald-500/20 rounded-xl p-3 space-y-2">
@@ -707,12 +643,15 @@ const StockInward: React.FC = () => {
                         </p>
                       </div>
                       <div className="text-right font-mono shrink-0">
-                        <span className="text-zinc-300">Ord {it.orderedPackages}</span>
+                        <span className="text-zinc-300">Ord {it.orderedPackages} · Rec {it.receivedPackages}</span>
                         <span className="block text-amber-300 font-bold">
                           Pend {it.pendingPackages}
                           {it.inReviewPackages > 0 ? ` (${it.inReviewPackages} rev)` : ''}
                         </span>
                       </div>
+                      {canReceive && filteredProducts.some(p => String(p._id) === String(it.productId)) && <button type="button"
+                        onClick={() => { if (selectedProductId && String(it.productId) !== selectedProductId && !window.confirm('Discard the current unsaved batch line?')) return; handleSelectProduct(String(it.productId)); requestAnimationFrame(() => document.getElementById('po-batch-entry')?.scrollIntoView({ behavior: 'smooth', block: 'start' })); }}
+                        className="shrink-0 bg-emerald-500/15 text-emerald-300 px-2 py-1 rounded-md font-semibold">Receive</button>}
                     </div>
                   ))}
                 </div>
@@ -809,50 +748,14 @@ const StockInward: React.FC = () => {
             </>}
           </div>
 
-          {/* STEP 3 -> 4 -> 5: Company/Brand -> Category -> Admin Product Master -> Batch Entry */}
+          {/* Selected PO product -> Batch Entry */}
           {canReceive && <>
-          <div className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4">
+          <div id="po-batch-entry" className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4 scroll-mt-4">
             <h2 className="text-xs font-bold uppercase tracking-wider text-emerald-400">
               {editingTempId ? 'Edit Product / Batch Line' : 'Add Product & Batch Line (Multi-Product / Multi-Batch Supported)'}
             </h2>
 
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">{t('stepBrand')}</label>
-                <select
-                  disabled={!selectedPoId}
-                  data-testid="inward-brand-select"
-                  value={selectedCompanyId}
-                  onChange={(e) => handleSelectCompany(e.target.value)}
-                  className="w-full bg-zinc-950 border border-white/15 rounded-xl px-3 py-2 text-sm text-white disabled:opacity-50"
-                >
-                  <option value="">-- All Admin Company/Brands --</option>
-                  {companies.map((c) => (
-                    <option key={c._id} value={c._id}>
-                      {c.name} ({c.recordType})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">{t('stepCategory')}</label>
-                <select
-                  disabled={!selectedPoId}
-                  data-testid="inward-category-select"
-                  value={selectedCategory}
-                  onChange={(e) => handleSelectCategory(e.target.value)}
-                  className="w-full bg-zinc-950 border border-white/15 rounded-xl px-3 py-2 text-sm text-white disabled:opacity-50"
-                >
-                  <option value="">-- All Categories Under Brand --</option>
-                  {availableCategories.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
+            <div className="grid grid-cols-1 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-zinc-300 mb-1">{t('stepProduct')}</label>
                 <select
@@ -862,7 +765,7 @@ const StockInward: React.FC = () => {
                   onChange={(e) => handleSelectProduct(e.target.value)}
                   className="w-full bg-zinc-950 border border-white/15 rounded-xl px-3 py-2 text-sm text-white disabled:opacity-50"
                 >
-                  <option value="">-- Select Product Master --</option>
+                  <option value="">-- Select product from this PO --</option>
                   {filteredProducts.map((p) => {
                     const matchPoItem = (selectedPo?.items || []).find(
                       (it: any) => String(it.productId) === String(p._id)
@@ -1250,17 +1153,17 @@ const StockInward: React.FC = () => {
           )}
           </>}
         </form>
-      )}
+      </>}
 
       {/* Automatic PO vs Received Invoice Reconciliation Status & Submitted History */}
-      <div className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4">
+      {selectedPo && <div className="bg-zinc-900 border border-white/8 rounded-2xl p-5 space-y-4">
         <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-2">
           <ClipboardCheck size={15} className="text-emerald-400" />
           {t('submittedQueueTitle')} ({submittedInvoices.length})
         </h2>
 
         {submittedInvoices.length === 0 ? (
-          <p className="text-xs text-zinc-500">No supplier invoices submitted for review yet.</p>
+          <p className="text-xs text-zinc-500">No supplier invoices submitted for this PO yet.</p>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
             <div className="lg:col-span-5 space-y-2 max-h-96 overflow-y-auto pr-1">
@@ -1393,7 +1296,7 @@ const StockInward: React.FC = () => {
             </div>
           </div>
         )}
-      </div>
+      </div>}
 
       {/* Printable PO Receiving Checklist Modal */}
       {checklistOpen && selectedPo && (

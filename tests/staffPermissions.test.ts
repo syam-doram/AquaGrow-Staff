@@ -81,3 +81,16 @@ test('sidebar, dashboard and protected route reuse the same check; receiving for
   assert.match(inward, /Invoice Header Fields \*\/\}\s*\{canReceive && <>/);
   assert.match(inward, /Batch Entry \*\/\}\s*\{canReceive && <>/);
 });
+
+test('PO workspace exposes present/history, selected PO receipts, and independent logistics permissions', () => {
+  const page = fs.readFileSync('src/pages/StockInward.tsx', 'utf8');
+  const logistics = fs.readFileSync('src/components/StaffPoLogistics.tsx', 'utf8');
+  assert.match(page, /api\.get\('\/shop\/stock-inward\/pending-pos'\)/);
+  assert.match(page, /api\.get\('\/shop\/stock-inward\/history-pos'\)/);
+  assert.match(page, /purchaseOrderId: selectedPoId/);
+  assert.match(page, /hasStaffPermission\(user, "purchases:logistics:manage"\) && tab === "present"/);
+  assert.match(page, /canReceiveStock\(user\) && tab === "present"/);
+  assert.doesNotMatch(page, /inward-supplier-select|inward-brand-select|inward-category-select/);
+  assert.match(logistics, /reportedCostsPaise: parsed/);
+  assert.match(logistics, /expectedCostRevision/);
+});
