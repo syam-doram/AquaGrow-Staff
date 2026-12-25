@@ -27,6 +27,9 @@ interface Invoice {
   paidAmount?: number;
   balanceDue?: number;
   status: string;
+  paymentStatus?: string;
+  paymentDeferred?: boolean;
+  creditAmount?: number;
   payments?: Array<{ amount: number; method: string }>;
   createdAt: string;
 }
@@ -34,6 +37,11 @@ interface Invoice {
 const METHODS = ['Cash', 'UPI', 'Bank'] as const;
 
 export default function Payments() {
+  const [tab, setTab] = useState<'unpaid' | 'partial' | 'paid'>('unpaid');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [notice, setNotice] = useState('');
+  const [paymentKeys, setPaymentKeys] = useState<Record<string, string>>({});
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -44,30 +52,22 @@ export default function Payments() {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.get('/shop/sales', { params: { limit: 250 } });
-      const all: Invoice[] = Array.isArray(res.data) ? res.data : res.data?.items || [];
-      const unpaid = all.filter((inv) => {
-        if (inv.status === 'cancelled') return false;
-        const paid =
-          inv.paidAmount != null
-            ? inv.paidAmount
-            : (inv.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
-        const outstanding = inv.balanceDue != null ? inv.balanceDue : inv.totalAmount - paid;
-        return outstanding > 0.01;
-      });
-      setInvoices(unpaid);
+      const res = await api.get('/shop/sales', { params: { paymentStatus: tab, page, limit: 50 } });
+      setInvoices(res.data?.items || []);
+      setTotalPages(res.data?.totalPages || 1);
     } catch (err) {
       setError(extractApiError(err, 'Failed to load pending invoices.'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [tab, page]);
 
   useEffect(() => {
     load();
   }, [load]);
 
-  const setForm = (id: string, field: 'amount' | 'method' | 'reference', val: string) =>
+  const setForm = (id: string, field: 'amount' | 'method' | 'reference', val: string) => {
+    if (paymentKeys[id]) { setError('A payment attempt already exists. Retry with the same details or refresh and verify invoice balance before starting another payment.'); return; }
     setPayForms((prev) => {
       const base = prev[id] ?? { amount: '', method: 'Cash', reference: '' };
       return {
@@ -75,11 +75,13 @@ export default function Payments() {
         [id]: { ...base, [field]: val },
       };
     });
+  };
 
   const handlePay = async (inv: Invoice) => {
+    if (paying) return;
     const form = payForms[inv._id];
     const amt = Number(form?.amount);
-    if (!amt || amt <= 0) {
+    if (!Number.isFinite(amt) || amt <= 0) {
       setError('Enter a valid payment amount');
       return;
     }
@@ -88,29 +90,40 @@ export default function Payments() {
       inv.paidAmount != null
         ? inv.paidAmount
         : (inv.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
-    const outstanding = inv.balanceDue != null ? inv.balanceDue : inv.totalAmount - paid;
+    const outstanding = inv.creditAmount ?? inv.balanceDue ?? Math.max(0, inv.totalAmount - paid);
     if (amt > outstanding + 0.01) {
       setError(`Payment ${fmtRs(amt)} exceeds outstanding ${fmtRs(outstanding)}`);
       return;
     }
 
+    if (form?.method !== 'Cash' && !form?.reference?.trim()) { setError('Enter the UPI / Bank transaction reference after confirming actual receipt.'); return; }
+    if (!window.confirm(`Confirm actual receipt of ${fmtRs(amt)} for ${inv.invoiceNumber || 'this invoice'}?`)) return;
     setError(null);
+    setNotice('');
+    const key = paymentKeys[inv._id] || generateIdempotencyKey(`pay-${inv._id}`);
+    setPaymentKeys(prev => ({ ...prev, [inv._id]: key }));
     setPaying(inv._id);
     try {
-      await api.post(`/shop/sales/${inv._id}/payments`, {
+      const res = await api.post(`/shop/sales/${inv._id}/payments`, {
         amount: amt,
         method: form?.method || 'Cash',
-        details: form?.reference?.trim() ? { reference: form.reference.trim() } : {},
-        idempotencyKey: generateIdempotencyKey(`pay-${inv._id}`),
-      });
-      await load();
+        details: form?.reference?.trim() ? { transactionId: form.reference.trim() } : {},
+        idempotencyKey: key,
+      }, { timeout: 45000 });
+      const settled = res.data?.invoice?.paymentStatus === 'paid';
+      const delivery = res.data?.paymentConfirmation?.[0];
+      setNotice(settled ? `Payment recorded. Invoice PAID. WhatsApp: ${delivery?.status || 'not sent on replay'}${delivery?.failureReason ? ' — ' + delivery.failureReason : ''}` : 'Payment recorded. Remaining balance stays pending.');
+      setPaymentKeys(prev => { const next = { ...prev }; delete next[inv._id]; return next; });
+      setPage(1);
+      if (settled) setTab('paid'); else setTab('partial');
+      if ((settled ? 'paid' : 'partial') === tab && page === 1) await load();
       setPayForms((prev) => {
         const next = { ...prev };
         delete next[inv._id];
         return next;
       });
     } catch (err) {
-      setError(extractApiError(err, 'Payment failed'));
+      setError(extractApiError(err, 'Payment result uncertain. Refresh and verify the invoice before collecting again.'));
     } finally {
       setPaying(null);
     }
@@ -133,13 +146,15 @@ export default function Payments() {
           <p className="text-zinc-500 text-sm mt-0.5">Collect payment against outstanding Shop ERP invoices</p>
         </div>
         <button
-          onClick={load}
+          onClick={load} disabled={!!paying}
           className="p-2 text-zinc-500 hover:text-white hover:bg-white/8 rounded-xl transition"
         >
           <RefreshCw size={16} />
         </button>
       </div>
 
+      <div className="flex gap-2 flex-wrap">{(['unpaid', 'partial', 'paid'] as const).map(value => <button key={value} disabled={!!paying} onClick={() => { setTab(value); setPage(1); }} className={`px-4 py-2 rounded-xl border text-sm font-semibold ${tab === value ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300' : 'border-white/10 text-zinc-400'}`}>{value === 'unpaid' ? 'Pending' : value === 'partial' ? 'Partially paid' : 'Completed'}</button>)}</div>
+      {notice && <div role="status" className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 p-3 text-emerald-300 text-sm">{notice}</div>}
       {error && (
         <div className="flex items-start gap-2 p-3.5 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm">
           <AlertCircle size={15} className="shrink-0 mt-0.5" />
@@ -157,8 +172,8 @@ export default function Payments() {
       ) : invoices.length === 0 ? (
         <div className="text-center py-16">
           <CheckCircle2 size={40} className="text-emerald-400 mx-auto mb-3" />
-          <p className="text-white font-semibold">All invoices are settled!</p>
-          <p className="text-zinc-500 text-sm mt-1">No outstanding payments at this time.</p>
+          <p className="text-white font-semibold">No invoices in this tab</p>
+          <p className="text-zinc-500 text-sm mt-1">Try another payment status.</p>
         </div>
       ) : (
         <div className="space-y-3">
@@ -168,7 +183,7 @@ export default function Payments() {
               inv.paidAmount != null
                 ? inv.paidAmount
                 : (inv.payments || []).reduce((s, p) => s + (p.amount || 0), 0);
-            const outstanding = inv.balanceDue != null ? inv.balanceDue : inv.totalAmount - paidSoFar;
+            const outstanding = inv.creditAmount ?? inv.balanceDue ?? Math.max(0, inv.totalAmount - paidSoFar);
 
             return (
               <div key={inv._id} className="bg-white/4 border border-white/8 rounded-2xl p-4 space-y-3">
@@ -180,7 +195,7 @@ export default function Payments() {
                         {inv.invoiceNumber || `#${inv._id.slice(-8).toUpperCase()}`}
                       </p>
                       <span className="text-[9px] font-bold px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-400 uppercase">
-                        {inv.status}
+                        {inv.paymentStatus || inv.status}{inv.paymentDeferred ? ' · Pay Later' : ''}
                       </span>
                     </div>
                     <p className="text-xs text-zinc-400 mt-0.5">
@@ -213,7 +228,8 @@ export default function Payments() {
                   <span className="text-lg font-bold text-amber-400">{fmtRs(outstanding)}</span>
                 </div>
 
-                <div className="flex gap-2 flex-wrap">
+                {outstanding > 0 && tab !== 'paid' && <div className="flex gap-2 flex-wrap">
+                  <button type="button" disabled={!!paying} onClick={() => setForm(inv._id, 'amount', outstanding.toFixed(2))} className="px-3 py-2 rounded-xl border border-emerald-500/40 text-emerald-300 text-xs font-semibold">Full Due</button>
                   <input
                     type="number"
                     min="1"
@@ -245,19 +261,20 @@ export default function Payments() {
                   )}
                   <button
                     type="button"
-                    disabled={paying === inv._id}
+                    disabled={!!paying}
                     onClick={() => handlePay(inv)}
                     className="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-sm flex items-center gap-1.5"
                   >
                     {paying === inv._id ? <Loader2 size={14} className="animate-spin" /> : <IndianRupee size={14} />}
                     Collect
                   </button>
-                </div>
+                </div>}
               </div>
             );
           })}
         </div>
       )}
+      {totalPages > 1 && <div className="flex items-center justify-between text-sm text-zinc-300"><button disabled={page <= 1 || !!paying} onClick={() => setPage(p => p - 1)}>Previous</button><span>Page {page} / {totalPages}</span><button disabled={page >= totalPages || !!paying} onClick={() => setPage(p => p + 1)}>Next</button></div>}
     </div>
   );
 }

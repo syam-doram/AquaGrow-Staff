@@ -97,6 +97,7 @@ interface WhatsAppDeliveryState {
   ambiguousFailure?: boolean;
   canRetrySafely?: boolean;
   pdfGenerated?: boolean;
+  pdfIncluded?: boolean;
   duplicatePrevented?: boolean;
   sentAt?: string;
   deliveredAt?: string;
@@ -170,6 +171,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
           ambiguousFailure: Boolean(hist.latest.ambiguousFailure),
           canRetrySafely: hist.latest.canRetrySafely,
           pdfGenerated: hist.latest.pdfGenerated,
+          pdfIncluded: hist.latest.pdfIncluded,
           sentAt: hist.latest.sentAt,
           deliveredAt: hist.latest.deliveredAt,
           readAt: hist.latest.readAt,
@@ -300,7 +302,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
     </div>
     <div class="box">
       <h3>Payment Summary</h3>
-      <div>Billing / Mode: <strong>${escapeHtml(String(inv.billingMode || 'cash').toUpperCase())} / ${escapeHtml(inv.paymentMode || 'Cash')}</strong></div>
+      <div>Billing / Mode: <strong>${escapeHtml(String(inv.billingMode || 'cash').toUpperCase())} / ${escapeHtml(inv.paymentDeferred && inv.paymentStatus === 'unpaid' ? 'Pending (Pay Later)' : inv.paymentMode || 'Cash')}</strong></div>
       <div>Status: <strong>${escapeHtml(String(inv.paymentStatus || inv.status || '').toUpperCase())}</strong></div>
       <div>Paid: ${escapeHtml(inv.paidAmountPaise != null ? fmtPaise(inv.paidAmountPaise) : fmtRs(inv.paidAmount))}</div>
       <div>Credit Due: ${escapeHtml(inv.creditAmountPaise != null ? fmtPaise(inv.creditAmountPaise) : fmtRs(inv.creditAmount))}</div>
@@ -470,7 +472,7 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                     Date: {fmtIstDateTime(inv.createdAt)}
                   </p>
                   <p className="text-zinc-300">
-                    Mode: <strong className="text-white">{inv.paymentMode}</strong> · Status:{' '}
+                    Mode: <strong className="text-white">{inv.paymentDeferred && inv.paymentStatus === 'unpaid' ? 'Pending (Pay Later)' : inv.paymentMode}</strong> · Status:{' '}
                     <strong className="text-emerald-400">{String(inv.paymentStatus || inv.status).toUpperCase()}</strong>
                   </p>
                   <p className="text-sm font-bold text-white">
@@ -629,6 +631,13 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                   <p className="text-amber-300">
                     Reason: {delivery.failureReason}{delivery.metaErrorCode ? ` (Meta #${delivery.metaErrorCode})` : ''} (Completed sale remains valid &amp; unaffected)
                   </p>
+                )}
+
+                {delivery?.pdfGenerated && !['sent', 'delivered', 'read'].includes(delivery?.status || '') && (
+                  <p className="text-zinc-300">Invoice PDF is ready, but WhatsApp attachment is not confirmed. Download the official PDF to share manually. Do not retry if the previous outcome is uncertain.</p>
+                )}
+                {delivery?.pdfIncluded && ['sent', 'delivered', 'read'].includes(delivery?.status || '') && (
+                  <p className="text-emerald-300">Invoice PDF accepted by WhatsApp. Delivery and read status update separately.</p>
                 )}
 
                 {(delivery?.sentAt || delivery?.deliveredAt || delivery?.readAt) && (

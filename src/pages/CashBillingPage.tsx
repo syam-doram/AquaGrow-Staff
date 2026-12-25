@@ -37,7 +37,7 @@ import { InvoiceReceiptModal } from '../components/InvoiceReceiptModal';
 import { DiscountGovernancePanel, type DiscountGateState } from '../components/DiscountGovernancePanel';
 
 type CashCustomerMode = 'new' | 'existing' | 'walk_in';
-type CashPayMethod = 'Cash' | 'UPI' | 'Bank';
+type CashPayMethod = 'Cash' | 'UPI' | 'Bank' | 'Pay Later';
 
 interface CustomerRecord {
   _id: string;
@@ -89,6 +89,8 @@ export default function CashBillingPage() {
   const [discountGate, setDiscountGate] = useState<DiscountGateState>({ blocked: false, blockMessage: null });
   const [payMethod, setPayMethod] = useState<CashPayMethod>('Cash');
   const [payReference, setPayReference] = useState('');
+  const canPayLater = customerMode !== 'walk_in' && !!selectedCustomer && selectedCustomer.creditStatus === 'approved';
+  useEffect(() => { if (!canPayLater && payMethod === 'Pay Later') setPayMethod('Cash'); }, [canPayLater, payMethod]);
   const [notes, setNotes] = useState('');
   const [whatsappOptIn, setWhatsappOptIn] = useState(false);
   const [idempotencyKey, setIdempotencyKey] = useState(() => generateIdempotencyKey('cash'));
@@ -316,6 +318,7 @@ export default function CashBillingPage() {
       return;
     }
 
+    if (payMethod === 'Pay Later' && !canPayLater) { setError('Pay Later requires a registered customer with owner-approved credit.'); return; }
     setSubmitting(true);
     try {
       const ovNum = Number(overallDiscountValue || 0);
@@ -339,9 +342,10 @@ export default function CashBillingPage() {
           : {}),
         ...(discountReason.trim() ? { discountReason: discountReason.trim() } : {}),
         ...(discountGate.discountApprovalId ? { discountApprovalId: discountGate.discountApprovalId } : {}),
-        payment: {
+        payLater: payMethod === 'Pay Later',
+        payment: payMethod === 'Pay Later' ? { method: 'Credit', amountPaise: 0 } : {
           method: payMethod,
-          details: payReference.trim() ? { reference: payReference.trim() } : {},
+          details: payReference.trim() ? { transactionId: payReference.trim() } : {},
         },
         whatsappOptIn,
         notes: notes.trim() || undefined,
@@ -379,6 +383,7 @@ export default function CashBillingPage() {
       setDiscountReason('');
       setDiscountResetSignal((c) => c + 1);
       setPayReference('');
+      setPayMethod('Cash');
       setNotes('');
       setIdempotencyKey(generateIdempotencyKey('cash'));
       loadProducts();
@@ -409,11 +414,11 @@ export default function CashBillingPage() {
               {t('navCashBilling')}
             </h1>
             <span className="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
-              Zero Credit Impact
+              Cash pricing
             </span>
           </div>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Fast Cash / UPI / Bank billing for New, Existing, Credit Farmers, and Walk-in Customers. No agreement or culture required.
+            Cash / UPI / Bank billing. Pay Later is available for registered customers with an owner-approved limit; walk-in bills require full payment.
           </p>
         </div>
         <Link
@@ -508,7 +513,7 @@ export default function CashBillingPage() {
                 />
               </div>
               <div className="flex items-center justify-between gap-3 flex-wrap">
-                <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+          <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
                   <input
                     type="checkbox"
                     checked={newWhatsappOptIn}
@@ -609,7 +614,7 @@ export default function CashBillingPage() {
                     </span>
                   )}
                   <span className="text-[10px] px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300">
-                    Cash Bill · Credit Balance Unchanged
+                    {payMethod === 'Pay Later' ? 'Pay Later · Outstanding increases' : 'Cash bill · Pay now'}
                   </span>
                 </div>
                 <p className="text-xs text-zinc-400 mt-0.5">
@@ -699,7 +704,7 @@ export default function CashBillingPage() {
           onChangeOverallValue={setOverallDiscountValue}
           onChangeDiscountReason={setDiscountReason}
           onGateChange={setDiscountGate}
-          upfrontPaidPaise={estimateTotals.totalPaise}
+          upfrontPaidPaise={payMethod === 'Pay Later' ? 0 : estimateTotals.totalPaise}
           paymentModeLabel={payMethod}
           resetSignal={discountResetSignal}
         />
@@ -715,6 +720,7 @@ export default function CashBillingPage() {
                 { id: 'Cash' as const, label: 'Cash', icon: Banknote },
                 { id: 'UPI' as const, label: 'UPI', icon: Smartphone },
                 { id: 'Bank' as const, label: 'Bank Transfer', icon: Building2 },
+                ...(canPayLater ? [{ id: 'Pay Later' as const, label: 'Pay Later', icon: History }] : []),
               ]).map(({ id, label, icon: Icon }) => (
                 <button
                   key={id}
@@ -735,7 +741,7 @@ export default function CashBillingPage() {
           </div>
 
           <div className="staff-payment-fields grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {payMethod !== 'Cash' && (
+            {payMethod !== 'Cash' && payMethod !== 'Pay Later' && (
               <input
                 value={payReference}
                 onChange={(e) => setPayReference(e.target.value)}
@@ -752,6 +758,7 @@ export default function CashBillingPage() {
             />
           </div>
 
+          {payMethod === 'Pay Later' && <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-sm text-amber-200">No payment received now. Invoice will be UNPAID and listed in Payments. Cash pricing is retained; outstanding increases against the approved customer limit.</div>}
           <label className="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
             <input
               type="checkbox"
@@ -785,7 +792,7 @@ export default function CashBillingPage() {
               className="px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-zinc-950 font-bold text-sm flex items-center gap-2 transition"
             >
               {submitting ? <Loader2 size={16} className="animate-spin" /> : <CheckCircle2 size={16} />}
-              {submitting ? t('creatingBill') : t('createCashBill')}
+              {submitting ? t('creatingBill') : payMethod === 'Pay Later' ? 'Create Unpaid Bill' : t('createCashBill')}
             </button>
           </div>
         </div>
