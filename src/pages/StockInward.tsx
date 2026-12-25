@@ -23,6 +23,8 @@ import {
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import StaffPoLogistics from "../components/StaffPoLogistics";
+import PreviousReceivingBatchPicker from '../components/PreviousReceivingBatchPicker';
+import { applyPreviousReceivingBatch, editReceivingBatchNumber, type PreviousReceivingBatch } from '../utils/previousReceivingBatch';
 import { canReceiveStock, hasStaffPermission } from '../utils/staffAccess';
 import { useStaffI18n } from '../i18n/staffLabels';
 import {
@@ -121,6 +123,10 @@ const StockInward: React.FC = () => {
   const activeReader = React.useRef<FileReader | null>(null);
   const [selectedCompanyId, setSelectedCompanyId] = useState('');
   const [selectedProductId, setSelectedProductId] = useState('');
+  const previousBatchChoice = React.useRef<{ key: string; choice: PreviousReceivingBatch } | null>(null);
+  const previousBatchKey = `${selectedPoId}:${selectedProductId}`;
+  useEffect(() => { previousBatchChoice.current = null; }, [previousBatchKey]);
+
 
   // Single supplier invoice header (entered once)
   const [invoiceNumber, setInvoiceNumber] = useState('');
@@ -901,6 +907,27 @@ const StockInward: React.FC = () => {
               </div>
             )}
 
+            <PreviousReceivingBatchPicker
+              key={previousBatchKey}
+              poId={selectedPoId}
+              productId={selectedProductId}
+              lang={lang}
+              disabled={submitting}
+              onChoose={choice => {
+                previousBatchChoice.current = { key: previousBatchKey, choice };
+                setDraft(prev => applyPreviousReceivingBatch(prev, choice));
+              }}
+            />
+            {previousBatchChoice.current?.key === previousBatchKey &&
+              previousBatchChoice.current.choice.batchNumber === draft.batchNumber &&
+              (previousBatchChoice.current.choice.expired || previousBatchChoice.current.choice.status === 'quarantined') && (
+              <div role="alert" className="po-warning mb-3 flex items-center gap-2">
+                <AlertTriangle size={16} />
+                {text('Historical batch was expired or quarantined. Check the physical goods and dates; do not receive expired stock as sellable.',
+                  'ఈ పాత బ్యాచ్ గడువు ముగిసింది లేదా క్వారంటైన్‌లో ఉంది. సరుకు తేదీలు తనిఖీ చేయండి; గడువు ముగిసిన స్టాక్‌ను అమ్మకానికి స్వీకరించవద్దు.')}
+              </div>
+            )}
+
             {/* Detailed Line & Batch Entry Grid (Default Qty in Packages) */}
             <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-6 gap-3 text-xs">
               <div>
@@ -923,8 +950,13 @@ const StockInward: React.FC = () => {
                 <input
                   data-testid="inward-line-batch"
                   value={draft.batchNumber}
-                  onChange={(e) => setDraft({ ...draft, batchNumber: e.target.value })}
-                  placeholder="e.g., B-2026-01"
+                  onChange={(e) => {
+                    const choice = previousBatchChoice.current?.key === previousBatchKey ? previousBatchChoice.current.choice : null;
+                    const value = e.target.value;
+                    setDraft(prev => editReceivingBatchNumber(prev, value, choice));
+                    if (choice && value.trim() !== choice.batchNumber) previousBatchChoice.current = null;
+                  }}
+                  placeholder={text("Enter new / printed batch number", "కొత్త బ్యాచ్ నంబర్ నమోదు చేయండి")}
                   className="w-full bg-zinc-950 border border-white/15 rounded-xl px-3 py-2 text-white font-mono"
                 />
               </div>
