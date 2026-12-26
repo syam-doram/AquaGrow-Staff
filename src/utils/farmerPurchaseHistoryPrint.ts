@@ -1,4 +1,5 @@
 import { fmtIstDate, fmtIstDateTime, fmtPaise } from './billingHelpers';
+import { purchaseHistoryCategory, purchaseHistoryCategoryTotals, purchaseHistoryDiscountPercent } from './farmerPurchaseHistoryDisplay';
 
 const escapeHtml = (value: unknown): string =>
   String(value ?? '').replace(/[&<>"']/g, (char) => ({
@@ -21,7 +22,6 @@ export function buildFarmerPurchaseHistoryPrintHtml(history: any, generatedAt = 
     : filters.paymentMode === 'credit' ? 'Credit purchases' : 'Cash & credit';
   const period = `${filters.from ? fmtIstDate(filters.from) : 'Beginning'} to ${filters.to ? fmtIstDate(filters.to) : 'Today'}`;
   const groups = list(history.dateGroups);
-  const categoryBreakdown = history.categoryBreakdown || {};
 
   const summary = [
     ['Period purchases', history.totalPurchasedPaise],
@@ -30,8 +30,8 @@ export function buildFarmerPurchaseHistoryPrintHtml(history: any, generatedAt = 
     ['Returns credited', history.totalReturnedPaise],
   ].map(([label, amount]) => `<div class="summary-cell"><span>${escapeHtml(label)}</span><strong>${money(amount as number)}</strong></div>`).join('');
 
-  const categories = ['Feed', 'Medicine', 'Minerals', 'Other'].map((category) =>
-    `<div><span>${category}</span><b>${money(categoryBreakdown[category]?.grossPaise)}</b></div>`).join('');
+  const categories = purchaseHistoryCategoryTotals(history).map(([category, amount]) =>
+    `<div><span>${display(category)}</span><b>${money(amount)}</b></div>`).join('');
 
   const tables = groups.flatMap((group) => list(group.invoices).map((invoice) => {
     const items = list(invoice.items);
@@ -40,10 +40,10 @@ export function buildFarmerPurchaseHistoryPrintHtml(history: any, generatedAt = 
     const rows = items.map((item, i) => `<tr>
       <td class="serial">${i + 1}</td>
       <td><strong>${display(item.productName)}</strong></td>
-      <td>${display([item.company || item.brand, item.category].filter(Boolean).join(' · '))}</td>
+      <td>${display([item.company || item.brand, purchaseHistoryCategory(item)].filter(Boolean).join(' · '))}</td>
       <td class="num">${display([item.quantity ?? 0, item.unit].filter(v => v !== '' && v != null).join(' '))}</td>
       <td class="num">${money(item.approvedRatePaise ?? item.unitPricePaise)}</td>
-      <td class="num">${money(item.discountPaise)}</td>
+      <td class="num">${display(purchaseHistoryDiscountPercent(item))}</td>
       <td>${display(item.gstTreatment || '0% GST')}</td>
       <td class="num line-total">${money(item.lineTotalPaise)}</td>
     </tr>`).join('');
@@ -61,7 +61,7 @@ export function buildFarmerPurchaseHistoryPrintHtml(history: any, generatedAt = 
           </div>
           ${invoice.cultureCode || partial ? `<div class="flex details">${invoice.cultureCode ? '<span>Culture: ' + display(invoice.cultureCode) + '</span>' : ''}${partial ? `<b>Matching items: ${money(invoice.recognizedPeriodAmountPaise)}</b>` : ''}</div>` : ''}
         </th></tr>
-        <tr class="columns"><th>#</th><th>Product</th><th>Brand / Cat.</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Disc.</th><th>GST</th><th class="num">Line total</th></tr>
+        <tr class="columns"><th>#</th><th>Product</th><th>Brand / Cat.</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Disc. %</th><th>GST</th><th class="num">Line total</th></tr>
       </thead>
       <tbody>${rows || '<tr><td colspan="8">No matching product lines.</td></tr>'}</tbody>
     </table>`;
@@ -89,7 +89,8 @@ h1 { font-size: 18pt; line-height: 1.15; margin: 4px 0 5px; }
 .summary-cell:last-child, .categories div:last-child { border-right: 0; }
 .summary-cell span, .categories span { display: block; font-size: 8pt; color: #374151; }
 .summary-cell strong { display: block; font-size: 12pt; margin-top: 4px; font-variant-numeric: tabular-nums; }
-.categories { margin: 8px 0 13px; font-size: 9pt; }
+.categories { margin: 8px 0 13px; font-size: 9pt; border: 0; gap: 1px; background: #9aadb2; padding: 1px; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.categories div { background: #fff; border: 0; }
 .invoice { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 0 0 12px; font-size: 8.5pt; }
 .invoice thead { display: table-header-group; }
 .invoice th, .invoice td { border: 1px solid #b0bec3; padding: 5px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
@@ -126,7 +127,7 @@ h1 { font-size: 18pt; line-height: 1.15; margin: 4px 0 5px; }
   <section class="summary">${summary}</section>
   <section class="categories">${categories}</section>
   ${tables || '<div class="empty">No purchase invoices match the selected filters.</div>'}
-  <p class="note">Historical approved selling rates and GST treatment are taken from the recorded invoices. Filtered purchase totals may differ from full invoice totals. Returns credited are shown separately. This statement is not a payment receipt.</p>
+  <p class="note">Historical approved selling rates and GST treatment are taken from the recorded invoices. Disc. % is the invoice MRP-to-approved-rate discount, before any separate additional discounts; a dash indicates an unavailable historical discount. Filtered purchase totals may differ from full invoice totals. Returns credited are shown separately. This statement is not a payment receipt.</p>
 </main>
 </body></html>`;
 }

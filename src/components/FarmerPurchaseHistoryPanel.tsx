@@ -3,6 +3,7 @@ import { Calendar, Download, FileText, Loader2, Printer, Search, Tag } from 'luc
 import api from '../services/api';
 import { extractApiError, fmtIstDate, fmtRs } from '../utils/billingHelpers';
 import { buildFarmerPurchaseHistoryPrintHtml } from '../utils/farmerPurchaseHistoryPrint';
+import { purchaseHistoryCategory, purchaseHistoryCategoryTotals, purchaseHistoryDiscountPercent } from '../utils/farmerPurchaseHistoryDisplay';
 
 export interface FarmerPurchaseHistoryPanelProps {
   farmerId: string;
@@ -123,7 +124,7 @@ export const FarmerPurchaseHistoryPanel: React.FC<FarmerPurchaseHistoryPanelProp
 
   const dateGroups: any[] = Array.isArray(data?.dateGroups) ? data.dateGroups : [];
   const cultures: any[] = Array.isArray(data?.cultures) ? data.cultures : [];
-  const catBreak = data?.categoryBreakdown || {};
+  const categoryTotals = purchaseHistoryCategoryTotals(data);
 
   return (
     <div className="space-y-4 text-xs">
@@ -192,7 +193,7 @@ export const FarmerPurchaseHistoryPanel: React.FC<FarmerPurchaseHistoryPanelProp
 
       {/* Category Totals */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        {(['Feed', 'Medicine', 'Minerals', 'Other'] as const).map((cat) => (
+        {categoryTotals.map(([cat, grossPaise]) => (
           <div
             key={cat}
             className="flex items-center justify-between px-2.5 py-1.5 rounded-lg bg-white/4 border border-white/8"
@@ -201,7 +202,7 @@ export const FarmerPurchaseHistoryPanel: React.FC<FarmerPurchaseHistoryPanelProp
               <Tag size={11} /> {cat}
             </span>
             <strong className="text-zinc-200 font-mono">
-              {fmtRs(Number(catBreak[cat]?.grossPaise || 0) / 100)}
+              {fmtRs(grossPaise / 100)}
             </strong>
           </div>
         ))}
@@ -255,7 +256,13 @@ export const FarmerPurchaseHistoryPanel: React.FC<FarmerPurchaseHistoryPanelProp
           <option value="Feed">Feed</option>
           <option value="Medicine">Medicine</option>
           <option value="Minerals">Minerals</option>
-          <option value="Other">Other</option>
+          <option value="Probiotic">Probiotic</option>
+          <option value="Disinfectant">Disinfectant</option>
+          <option value="Chemical">Chemical</option>
+          <option value="Equipment">Equipment</option>
+          <option value="IoT">IoT</option>
+          <option value="Packaging">Packaging</option>
+          <option value="Other">All other categories</option>
         </select>
         <div className="flex gap-1">
           <input
@@ -344,7 +351,7 @@ export const FarmerPurchaseHistoryPanel: React.FC<FarmerPurchaseHistoryPanelProp
                             <th className="py-1 pr-2">Brand / Cat</th>
                             <th className="py-1 pr-2 text-right">Qty</th>
                             <th className="py-1 pr-2 text-right">Appr. Rate</th>
-                            <th className="py-1 pr-2 text-right">Disc</th>
+                            <th className="py-1 pr-2 text-right">Disc %</th>
                             <th className="py-1 pr-2">GST</th>
                             <th className="py-1 text-right">Line Total</th>
                           </tr>
@@ -354,7 +361,7 @@ export const FarmerPurchaseHistoryPanel: React.FC<FarmerPurchaseHistoryPanelProp
                             <tr key={`${inv._id}-it-${iIdx}`}>
                               <td className="py-1.5 pr-2 font-medium text-white">{it.productName}</td>
                               <td className="py-1.5 pr-2 text-zinc-400">
-                                {[it.company || it.brand, it.category].filter(Boolean).join(' · ') || '—'}
+                                {[it.company || it.brand, purchaseHistoryCategory(it)].filter(Boolean).join(' · ') || '—'}
                               </td>
                               <td className="py-1.5 pr-2 text-right font-mono text-zinc-300">
                                 {it.quantity} {it.unit}
@@ -363,7 +370,7 @@ export const FarmerPurchaseHistoryPanel: React.FC<FarmerPurchaseHistoryPanelProp
                                 {fmtRs(Number(it.approvedRatePaise ?? it.unitPricePaise ?? 0) / 100)}
                               </td>
                               <td className="py-1.5 pr-2 text-right font-mono text-zinc-400">
-                                {fmtRs(Number(it.discountPaise || 0) / 100)}
+                                {purchaseHistoryDiscountPercent(it)}
                               </td>
                               <td className="py-1.5 pr-2 text-zinc-400">{it.gstTreatment || '0% GST'}</td>
                               <td className="py-1.5 text-right font-bold font-mono text-white">

@@ -80,7 +80,8 @@ test('invoice headers show individual invoice date, billing type and payment, no
   }, date);
   assert.ok(!html.includes('Date total:'));
   assert.ok(!html.includes('class="date-row"'));
-  assert.equal((html.match(/₹6,000.00/g) || []).length, 3); // summary fields only: period, cash, feed.
+  assert.equal((html.match(/₹6,000.00/g) || []).length, 2); // period and cash summary; category figures reflect actual lines.
+  assert.ok(html.includes('<span>Feed</span><b>₹8,000.00</b>'));
   assert.equal((html.match(/<b>Date:<\/b> 25-12-2026/g) || []).length, 4);
   assert.ok(html.includes('<b>Type:</b> Cash'));
   assert.ok(html.includes('<b>Type:</b> Credit / Appu'));
@@ -89,4 +90,47 @@ test('invoice headers show individual invoice date, billing type and payment, no
   assert.ok(html.includes('<b>Payment:</b> CREDIT'));
   assert.ok(html.includes('<b>Payment:</b> —'));
   assert.equal((html.match(/Full bill: ₹2,000.00/g) || []).length, 4);
+});
+
+test('actual categories replace reporting buckets in rows and category summaries', () => {
+  const probiotic = { ...item, category: 'Other', rawCategory: 'Probiotic', lineTotalPaise: 200000 };
+  const disinfectant = { ...item, category: 'Other', rawCategory: 'Disinfectant', lineTotalPaise: 300000 };
+  const html = buildFarmerPurchaseHistoryPrintHtml({
+    ...history,
+    productRows: [probiotic, disinfectant],
+    dateGroups: [{ ...history.dateGroups[0], invoices: [invoice('INV-CAT', [probiotic, disinfectant])] }],
+  }, date);
+  assert.ok(html.includes('Sample Brand · Probiotic'));
+  assert.ok(html.includes('Sample Brand · Disinfectant'));
+  assert.ok(html.includes('<span>Probiotic</span><b>₹2,000.00</b>'));
+  assert.ok(html.includes('<span>Disinfectant</span><b>₹3,000.00</b>'));
+  assert.ok(!html.includes('Sample Brand · Other'));
+  assert.ok(!html.includes('<span>Other</span>'));
+});
+
+test('customer-facing discount percent uses invoice MRP discount snapshot rather than extra or supplier discount', () => {
+  const items = [
+    { ...item, mrpRateDiscountPercent: 26, discountPaise: 0 },
+    { ...item, mrpRateDiscountPercent: 35, discountPaise: 2000 },
+    { ...item, mrpRateDiscountPercent: 0 },
+    { ...item, mrpRateDiscountPercent: undefined, discountPercent: 42 },
+  ];
+  const html = buildFarmerPurchaseHistoryPrintHtml({
+    ...history, dateGroups: [{ ...history.dateGroups[0], invoices: [invoice('INV-DISC', items)] }],
+  }, date);
+  assert.ok(html.includes('Disc. %'));
+  for (const value of ['26%', '35%', '0%', '—']) {
+    assert.ok(html.includes(`<td class="num">${value}</td>`), value);
+  }
+  assert.ok(!html.includes('<td class="num">42%</td>'));
+});
+
+test('legacy discount is derived only from the recorded package MRP and original line amount', () => {
+  const historical = { ...item, mrpPerPackagePaise: 200000, originalTotalPaise: 296000, quantity: 2, unit: 'Bag' };
+  const metric = { ...historical, unit: 'kg', packageType: 'Bag' };
+  const html = buildFarmerPurchaseHistoryPrintHtml({
+    ...history, dateGroups: [{ ...history.dateGroups[0], invoices: [invoice('INV-LEGACY', [historical, metric])] }],
+  }, date);
+  assert.ok(html.includes('<td class="num">26%</td>'));
+  assert.ok(html.includes('<td class="num">—</td>'));
 });
