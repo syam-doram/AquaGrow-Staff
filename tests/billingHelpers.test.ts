@@ -460,6 +460,7 @@ test('Staff WhatsApp delivery UI meta protects against duplicate sends and ambig
   assert.equal(delivered.canSend, false);
   assert.equal(delivered.canRetry, false);
   assert.equal(delivered.isTerminalDelivered, true);
+  assert.equal(delivered.isAmbiguousLocked, false);
 
   const read = getWhatsAppDeliveryUiMeta({ status: 'read', logId: 'log-2' });
   assert.equal(read.label, 'Read by Customer');
@@ -484,4 +485,27 @@ test('Staff WhatsApp delivery UI meta protects against duplicate sends and ambig
   assert.equal(ambiguous.isAmbiguousLocked, true);
   assert.equal(ambiguous.canSend, false);
   assert.equal(ambiguous.canRetry, false);
+});
+
+test('Staff sent/read and in-flight locks never display a false uncertain-send warning', () => {
+  for (const status of ['sent', 'delivered', 'read', 'queued', 'dispatching']) {
+    const meta = getWhatsAppDeliveryUiMeta({ status, logId: 'log', canRetrySafely: false, ambiguousFailure: false });
+    assert.equal(meta.isAmbiguousLocked, false, status);
+    assert.equal(meta.canSend, false, status);
+    assert.equal(meta.canRetry, false, status);
+  }
+  const accepted = getWhatsAppDeliveryUiMeta({ status: 'sent', logId: 'log', canRetrySafely: false, ambiguousFailure: true });
+  assert.equal(accepted.label, 'Sent to Meta');
+  assert.equal(accepted.isAmbiguousLocked, false);
+  assert.equal(accepted.canSend, false);
+
+  const lockedFailure = getWhatsAppDeliveryUiMeta({ status: 'failed', logId: 'log', canRetrySafely: false, ambiguousFailure: false });
+  assert.equal(lockedFailure.isAmbiguousLocked, false);
+  assert.equal(lockedFailure.canSend, false);
+  assert.equal(lockedFailure.canRetry, false);
+
+  const genuineUnknown = getWhatsAppDeliveryUiMeta({ status: 'failed', logId: 'log', canRetrySafely: false, ambiguousFailure: true });
+  assert.equal(genuineUnknown.isAmbiguousLocked, true);
+  assert.equal(genuineUnknown.canSend, false);
+  assert.equal(genuineUnknown.canRetry, false);
 });

@@ -1087,13 +1087,15 @@ export function getWhatsAppDeliveryUiMeta(
   } | null
 ): WhatsAppDeliveryUiMeta {
   const status = String(delivery?.status || 'ready_manual');
-  const isAmbiguousLocked = Boolean(
-    delivery?.ambiguousFailure ||
-      status === 'ambiguous_review_required' ||
-      delivery?.canRetrySafely === false
-  );
   const isTerminalDelivered = status === 'sent' || status === 'delivered' || status === 'read';
   const isInFlight = status === 'queued' || status === 'dispatching';
+  // Retry safety and an uncertain send outcome are distinct. Accepted/in-flight
+  // messages are intentionally locked against duplicates, not marked as timeouts.
+  const isAmbiguousLocked =
+    !isTerminalDelivered &&
+    !isInFlight &&
+    Boolean(delivery?.ambiguousFailure || status === 'ambiguous_review_required');
+  const isRetryLocked = delivery?.canRetrySafely === false || isAmbiguousLocked;
 
   const statusMap: Record<string, { label: string; badgeClass: string }> = {
     sent:                      { label: 'Sent to Meta',                 badgeClass: 'bg-blue-500/20 text-blue-300' },
@@ -1117,12 +1119,12 @@ export function getWhatsAppDeliveryUiMeta(
   return {
     label: matched.label,
     badgeClass: matched.badgeClass,
-    canSend: !isTerminalDelivered && !isInFlight && !isAmbiguousLocked,
+    canSend: !isTerminalDelivered && !isInFlight && !isRetryLocked,
     canRetry:
       Boolean(delivery?.logId) &&
       !isTerminalDelivered &&
       !isInFlight &&
-      !isAmbiguousLocked &&
+      !isRetryLocked &&
       (status === 'failed' || status === 'skipped' || status === 'pending'),
     isAmbiguousLocked,
     isTerminalDelivered,
