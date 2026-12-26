@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Calendar, Download, FileText, Loader2, Printer, Search, Tag } from 'lucide-react';
 import api from '../services/api';
 import { extractApiError, fmtIstDate, fmtRs } from '../utils/billingHelpers';
+import { buildFarmerPurchaseHistoryPrintHtml } from '../utils/farmerPurchaseHistoryPrint';
 
 export interface FarmerPurchaseHistoryPanelProps {
   farmerId: string;
@@ -29,51 +30,80 @@ export const FarmerPurchaseHistoryPanel: React.FC<FarmerPurchaseHistoryPanelProp
   const [data, setData] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [printLoading, setPrintLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  const historyParams = useCallback(() => {
+    const params: Record<string, string> = {
+      cultureId: fixedCultureId || cultureId || 'all',
+      paymentMode,
+      category,
+      sortOrder,
+    };
+    if (from) params.from = from;
+    if (to) params.to = to;
+    if (q.trim()) params.q = q.trim();
+    return params;
+  }, [fixedCultureId, cultureId, paymentMode, category, sortOrder, from, to, q]);
 
   const loadHistory = useCallback(async () => {
     if (!farmerId) return;
     setLoading(true);
     setError(null);
     try {
-      const params: Record<string, string> = {
-        cultureId: fixedCultureId || cultureId || 'all',
-        paymentMode,
-        category,
-        sortOrder,
-      };
-      if (from) params.from = from;
-      if (to) params.to = to;
-      if (q.trim()) params.q = q.trim();
-      const res = await api.get(`/shop/farmers/${farmerId}/purchases`, { params });
+      const res = await api.get(`/shop/farmers/${farmerId}/purchases`, { params: historyParams() });
       setData(res.data);
     } catch (err) {
       setError(extractApiError(err, 'Failed to load farmer purchase history'));
     } finally {
       setLoading(false);
     }
-  }, [farmerId, fixedCultureId, cultureId, paymentMode, category, sortOrder, from, to, q]);
+  }, [farmerId, historyParams]);
 
   useEffect(() => {
     void loadHistory();
   }, [loadHistory]);
+
+  const handlePrint = async () => {
+    if (!farmerId || printLoading || loading) return;
+    // Open on the user gesture, before the authenticated request, to avoid popup blockers.
+    const win = window.open('', '_blank', 'width=960,height=760');
+    if (!win) {
+      setError('Print window blocked. Allow popups for this site and try Print again, or use Download PDF.');
+      return;
+    }
+    win.opener = null;
+    setPrintLoading(true);
+    setError(null);
+    try {
+      win.document.title = 'Preparing purchase statement…';
+      win.document.body.textContent = 'Preparing purchase statement…';
+      const res = await api.get(`/shop/farmers/${farmerId}/purchases`, { params: historyParams() });
+      if (win.closed) return;
+      win.document.open();
+      win.document.write(buildFarmerPurchaseHistoryPrintHtml(res.data));
+      win.document.close();
+      win.document.getElementById('print-report')?.addEventListener('click', () => win.print());
+      await win.document.fonts.ready;
+      if (!win.closed) {
+        win.focus();
+        win.print();
+      }
+    } catch (err) {
+      if (!win.closed) win.close();
+      setError(extractApiError(err, 'Failed to prepare purchase history print'));
+    } finally {
+      setPrintLoading(false);
+    }
+  };
 
   const handleDownloadPdf = async () => {
     if (!farmerId || pdfLoading) return;
     setPdfLoading(true);
     setError(null);
     try {
-      const params: Record<string, string> = {
-        cultureId: fixedCultureId || cultureId || 'all',
-        paymentMode,
-        category,
-        sortOrder,
-      };
-      if (from) params.from = from;
-      if (to) params.to = to;
-      if (q.trim()) params.q = q.trim();
       const res = await api.get(`/shop/farmers/${farmerId}/purchases/pdf`, {
-        params,
+        params: historyParams(),
         responseType: 'blob',
       });
       const url = URL.createObjectURL(res.data);
@@ -109,10 +139,12 @@ export const FarmerPurchaseHistoryPanel: React.FC<FarmerPurchaseHistoryPanelProp
         <div className="flex items-center gap-2">
           <button
             type="button"
-            onClick={() => window.print()}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-200 font-semibold"
+            disabled={loading || printLoading}
+            onClick={() => void handlePrint()}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/8 hover:bg-white/15 border border-white/10 text-zinc-200 font-semibold disabled:opacity-50"
           >
-            <Printer size={13} /> Print
+            {printLoading ? <Loader2 size={13} className="animate-spin" /> : <Printer size={13} />}
+            {printLoading ? 'Preparing…' : 'Print'}
           </button>
           <button
             type="button"
