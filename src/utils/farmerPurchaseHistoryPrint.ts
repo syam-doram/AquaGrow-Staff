@@ -51,12 +51,15 @@ export function buildFarmerPurchaseHistoryPrintHtml(history: any, generatedAt = 
     return `<table class="invoice">
       <colgroup><col style="width:5%"><col style="width:19%"><col style="width:16%"><col style="width:10%"><col style="width:13%"><col style="width:11%"><col style="width:13%"><col style="width:13%"></colgroup>
       <thead>
-        <tr class="date-row"><th colspan="8">
-          <div class="flex"><strong>${escapeHtml(fmtIstDate(group.dateKey))} · ${display(group.invoiceCount)} bill(s)</strong><span>Cash: ${money(group.cashTotalPaise)} &nbsp; Credit: ${money(group.creditTotalPaise)} &nbsp; Date total: <b>${money(group.dateTotalPaise)}</b></span></div>
-        </th></tr>
         <tr class="invoice-row"><th colspan="8">
-          <div class="flex"><strong>${display(invoice.invoiceNumber)}</strong><b>Full bill: ${money(invoice.totalAmountPaise)}</b></div>
-          <div class="flex details"><span>${invoice.isCreditPurchase ? 'Credit / Appu' : 'Cash purchase'} · ${display(invoice.paymentMode || invoice.paymentType || '—')}${invoice.cultureCode ? ' · Culture: ' + display(invoice.cultureCode) : ''}</span>${partial ? `<b>Matching items: ${money(invoice.recognizedPeriodAmountPaise)}</b>` : ''}</div>
+          <div class="flex invoice-meta">
+            <strong>${display(invoice.invoiceNumber)}</strong>
+            <span><b>Date:</b> ${escapeHtml(fmtIstDate(invoice.dateKey || group.dateKey))}</span>
+            <span><b>Type:</b> ${invoice.isCreditPurchase ? 'Credit / Appu' : 'Cash'}</span>
+            <span><b>Payment:</b> ${display(invoice.paymentMode || invoice.paymentType || '—')}</span>
+            <b>Full bill: ${money(invoice.totalAmountPaise)}</b>
+          </div>
+          ${invoice.cultureCode || partial ? `<div class="flex details">${invoice.cultureCode ? '<span>Culture: ' + display(invoice.cultureCode) + '</span>' : ''}${partial ? `<b>Matching items: ${money(invoice.recognizedPeriodAmountPaise)}</b>` : ''}</div>` : ''}
         </th></tr>
         <tr class="columns"><th>#</th><th>Product</th><th>Brand / Cat.</th><th class="num">Qty</th><th class="num">Rate</th><th class="num">Disc.</th><th>GST</th><th class="num">Line total</th></tr>
       </thead>
@@ -92,8 +95,8 @@ h1 { font-size: 18pt; line-height: 1.15; margin: 4px 0 5px; }
 .invoice th, .invoice td { border: 1px solid #b0bec3; padding: 5px 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
 .invoice tr { break-inside: avoid; page-break-inside: avoid; }
 .invoice thead { break-inside: avoid; break-after: avoid; }
-.date-row th { background: #e8f3f0; color: #143e39; padding: 6px; font-size: 8.5pt; font-weight: 400; }
-.invoice-row th { background: #f4f6f6; padding: 6px; font-weight: 400; }
+.invoice-row th { background: #e8f3f0; color: #143e39; padding: 6px; font-weight: 400; }
+.invoice-meta { gap: 3px 8px; }
 .invoice-row .details { margin-top: 3px; color: #374151; font-size: 8pt; }
 .columns th { background: #e9edef; font-weight: 700; font-size: 8pt; }
 .invoice .num { text-align: right; font-variant-numeric: tabular-nums; }

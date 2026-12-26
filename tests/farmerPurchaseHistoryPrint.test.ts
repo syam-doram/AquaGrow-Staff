@@ -63,3 +63,30 @@ test('empty history produces a readable report', () => {
   assert.ok(html.includes('No purchase invoices match the selected filters.'));
   assert.ok(!html.includes('<table class="invoice">'));
 });
+
+
+test('invoice headers show individual invoice date, billing type and payment, not repeated date totals', () => {
+  const html = buildFarmerPurchaseHistoryPrintHtml({
+    ...history,
+    dateGroups: [{
+      ...history.dateGroups[0],
+      invoices: [
+        { ...invoice('INV-UPI'), dateKey: '2026-12-25' },
+        { ...invoice('INV-CASH'), paymentMode: 'CASH' },
+        { ...invoice('INV-CREDIT'), paymentMode: 'CREDIT', isCreditPurchase: true },
+        { ...invoice('INV-UNKNOWN'), paymentMode: undefined },
+      ],
+    }],
+  }, date);
+  assert.ok(!html.includes('Date total:'));
+  assert.ok(!html.includes('class="date-row"'));
+  assert.equal((html.match(/₹6,000.00/g) || []).length, 3); // summary fields only: period, cash, feed.
+  assert.equal((html.match(/<b>Date:<\/b> 25-12-2026/g) || []).length, 4);
+  assert.ok(html.includes('<b>Type:</b> Cash'));
+  assert.ok(html.includes('<b>Type:</b> Credit / Appu'));
+  assert.ok(html.includes('<b>Payment:</b> UPI'));
+  assert.ok(html.includes('<b>Payment:</b> CASH'));
+  assert.ok(html.includes('<b>Payment:</b> CREDIT'));
+  assert.ok(html.includes('<b>Payment:</b> —'));
+  assert.equal((html.match(/Full bill: ₹2,000.00/g) || []).length, 4);
+});
