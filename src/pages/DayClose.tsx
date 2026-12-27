@@ -1,3 +1,4 @@
+import { closingVariance, countInputFromBase, countToBase } from '../utils/dayCloseQuantity';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import api from '../services/api';
 import {
@@ -58,8 +59,8 @@ const DayClose: React.FC = () => {
   const [idemKey, setIdemKey] = useState(() => `dc-staff-${Date.now()}`);
 
   const rows: DailyStockRow[] = stock?.rows || [];
-  const allCounted = rows.every(r => counts[r.productId]?.trim() !== '' && counts[r.productId] != null && Number.isFinite(Number(counts[r.productId])) && Number(counts[r.productId]) >= 0);
-  const stockDifference = rows.some(r => counts[r.productId] != null && counts[r.productId] !== '' && Math.abs(Number(counts[r.productId]) - r.expectedQty) > 0.0000005);
+  const allCounted = rows.every(r => countToBase(r, counts[r.productId]) != null);
+  const stockDifference = rows.some(r => Math.abs(closingVariance(r, counts[r.productId]) ?? 0) > 0.0000005);
 
 
   const loadDayClose = useCallback(async () => {
@@ -74,7 +75,7 @@ const DayClose: React.FC = () => {
       ]);
       setStock(stockRes.data);
       if (stockRes.data?.status === 'reopened') {
-        setCounts(Object.fromEntries((stockRes.data.rows || []).filter((r: DailyStockRow) => r.actualQty != null).map((r: DailyStockRow) => [r.productId, String(r.actualQty)])));
+        setCounts(Object.fromEntries((stockRes.data.rows || []).filter((r: DailyStockRow) => r.actualQty != null).map((r: DailyStockRow) => [r.productId, countInputFromBase(r, r.actualQty!)])));
       }
       const prev = prevRes.data || null;
       setPreview(prev);
@@ -151,7 +152,7 @@ const DayClose: React.FC = () => {
       return;
     }
     if (!window.confirm('Save and lock this date’s closing counts? Only Admin can reopen it.')) return;
-    const physicalCount = Object.fromEntries(rows.map(r => [r.productId, Number(counts[r.productId])]));
+    const physicalCount = Object.fromEntries(rows.map(r => [r.productId, countToBase(r, counts[r.productId])!]));
 
     setError(null);
     setSubmitting(true);
