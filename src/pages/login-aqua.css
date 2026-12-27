@@ -1,0 +1,307 @@
+/* Login-only theme, independent of the authenticated ERP and print styles. */
+.aquagrow-login {
+  --login-ink: #163b39;
+  --login-muted: #617973;
+  --login-accent: #087b68;
+  --login-line: #dce7e1;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-columns: minmax(0, 1.18fr) minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 18px;
+  gap: 18px;
+  background: #eaf1ee;
+  color: var(--login-ink);
+  font-family: Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+.aquagrow-login *, .aquagrow-login *::before, .aquagrow-login *::after { box-sizing: border-box; }
+.aquagrow-login .login-hero {
+  position: relative;
+  min-width: 0;
+  min-height: 580px;
+  border-radius: 24px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: clamp(25px, 3.5vw, 52px);
+  isolation: isolate;
+  background-color: #18483f;
+  background-image:
+    linear-gradient(180deg, rgba(7, 32, 27, .7) 0%, rgba(7, 32, 27, .10) 26%, rgba(7, 32, 27, 0) 50%, rgba(7, 32, 27, .92) 100%),
+    url("../assets/aquaculture-login.webp");
+  background-position: center, 79% center;
+  background-size: cover;
+  color: #fff;
+}
+.aquagrow-login .login-brand {
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  align-self: flex-start;
+  max-width: 100%;
+}
+.aquagrow-login .login-brand-mark {
+  width: 61px;
+  height: 61px;
+  flex: 0 0 61px;
+  background: url("../assets/kakatiya-login-mark.webp") center / cover no-repeat;
+  border-radius: 50%;
+  box-shadow: 0 4px 16px #071f1e70;
+}
+.aquagrow-login .login-brand-name {
+  font-size: clamp(14px, 1.4vw, 18px);
+  line-height: 1.35;
+  font-weight: 750;
+  letter-spacing: .025em;
+  color: #fff;
+  text-shadow: 0 2px 9px #071e1e85;
+}
+.aquagrow-login .login-brand-sub {
+  font-size: 12px;
+  font-weight: 500;
+  margin-top: 3px;
+  color: #d9f0e6;
+}
+.aquagrow-login .login-hero-copy { max-width: 520px; }
+.aquagrow-login .login-hero-title {
+  margin: 0 0 15px;
+  font-family: inherit;
+  font-size: clamp(36px, 4.7vw, 76px);
+  font-weight: 700;
+  letter-spacing: -.055em;
+  line-height: 1.03;
+  color: #fff;
+  text-wrap: balance;
+}
+.aquagrow-login .login-hero-title span { color: #a6eed4; }
+.aquagrow-login .login-hero-services {
+  font-size: clamp(12px, 1.05vw, 15px);
+  font-weight: 500;
+  color: #d7eadf;
+  line-height: 1.7;
+  margin: 0;
+}
+.aquagrow-login .login-panel {
+  min-width: 0;
+  border: 1px solid #dce6e1;
+  border-radius: 24px;
+  background: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(24px, 4.1vw, 66px);
+}
+.aquagrow-login .login-content { width: 100%; max-width: 416px; min-width: 0; }
+.aquagrow-login .login-heading-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 32px;
+}
+.aquagrow-login .login-portal-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #08745f;
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 650;
+}
+.aquagrow-login .login-portal-label svg { flex-shrink: 0; }
+.aquagrow-login .login-language {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--login-line);
+  background: #f6f9f7;
+  border-radius: 8px;
+  color: #325c50;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.aquagrow-login .login-title {
+  margin: 0 0 9px;
+  font-family: inherit;
+  color: var(--login-ink);
+  font-size: clamp(31px, 3.2vw, 43px);
+  font-weight: 750;
+  letter-spacing: -.04em;
+  line-height: 1.15;
+}
+.aquagrow-login .login-description {
+  font-size: 15px;
+  line-height: 1.6;
+  color: var(--login-muted);
+  margin: 0 0 25px;
+}
+.aquagrow-login .login-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid #dce6e0;
+  background: #f3f6f4;
+  color: #546c62;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.4;
+  border-radius: 10px;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 24px;
+}
+.aquagrow-login .login-status > svg { flex-shrink: 0; }
+.aquagrow-login .login-status[data-state="online"] { color: #127451; border-color: #cde8d9; background: #edf8f1; }
+.aquagrow-login .login-status[data-state="offline"] { color: #ac2d44; border-color: #f3cbd3; background: #fff3f4; }
+.aquagrow-login .login-status-retry {
+  border: 0;
+  background: transparent;
+  padding: 4px;
+  color: inherit;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  border-radius: 5px;
+  margin-left: 2px;
+}
+.aquagrow-login .login-status-retry:hover:not(:disabled) { background: #0000000b; }
+.aquagrow-login .login-form { display: grid; gap: 20px; }
+.aquagrow-login .login-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.5;
+  margin: 0 0 8px;
+  color: #254640;
+}
+.aquagrow-login .login-field { position: relative; }
+.aquagrow-login .login-field > input {
+  display: block;
+  width: 100%;
+  min-height: 54px;
+  padding: 13px 16px 13px 43px;
+  border: 1px solid #cfded7;
+  border-radius: 12px;
+  background: #f8fbf9;
+  outline: none;
+  color: #183c35;
+  font: inherit;
+  font-size: 15px;
+  transition: border-color .15s ease, box-shadow .15s ease, background .15s ease;
+}
+.aquagrow-login .login-field > input::placeholder { color: #83968e; opacity: 1; }
+.aquagrow-login .login-field > input:focus { background: white; border-color: #158c73; box-shadow: 0 0 0 3px #0b8a7021; }
+.aquagrow-login .login-field > input:-webkit-autofill { -webkit-text-fill-color: #183c35; }
+.aquagrow-login .login-field-password > input { padding-right: 52px; }
+.aquagrow-login .login-field-icon {
+  pointer-events: none;
+  position: absolute;
+  left: 15px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #6b887b;
+}
+.aquagrow-login .login-field:focus-within .login-field-icon { color: #087b68; }
+.aquagrow-login .login-password-toggle {
+  position: absolute;
+  right: 7px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: grid;
+  place-items: center;
+  height: 40px;
+  width: 40px;
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  color: #57796b;
+  cursor: pointer;
+}
+.aquagrow-login .login-password-toggle:hover { background: #e7f1eb; color: #075e50; }
+.aquagrow-login .login-submit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 54px;
+  margin-top: 5px;
+  padding: 13px 18px;
+  border-radius: 12px;
+  background: #087b68;
+  border: 1px solid #087b68;
+  color: white;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  box-shadow: 0 7px 18px #087b6824;
+  cursor: pointer;
+  transition: background .15s ease, box-shadow .15s ease;
+}
+.aquagrow-login .login-submit:hover:not(:disabled) { background: #066554; box-shadow: 0 9px 20px #087b6833; }
+.aquagrow-login button:disabled { cursor: not-allowed; opacity: .55; }
+.aquagrow-login button:focus-visible { outline: 3px solid #78baad; outline-offset: 3px; }
+.aquagrow-login .login-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border-radius: 10px;
+  border: 1px solid #f2c5ce;
+  color: #a72540;
+  background: #fff3f5;
+  padding: 12px;
+  margin-bottom: 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.aquagrow-login .login-error svg { flex-shrink: 0; margin-top: 2px; }
+.aquagrow-login .login-otp {
+  /* Existing OTP panel and reCAPTCHA expect dark styling. Keep them readable
+     without modifying their component, CAPTCHA configuration or handlers. */
+  border-radius: 15px;
+  background: #173d35;
+  color: #f4fffa;
+  padding: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.aquagrow-login .login-help {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  margin-top: 26px;
+  padding-top: 20px;
+  border-top: 1px solid #e5ede8;
+  color: #647a70;
+  font-size: 12px;
+  line-height: 1.65;
+}
+.aquagrow-login .login-help > svg { flex-shrink: 0; margin-top: 1px; color: #528474; }
+@media (max-width: 900px) {
+  .aquagrow-login { grid-template-columns: minmax(0, 1fr); padding: 12px; gap: 12px; }
+  .aquagrow-login .login-hero { min-height: 270px; padding: 22px; border-radius: 18px; background-position: center, 59% 42%; }
+  .aquagrow-login .login-hero-title { font-size: 34px; margin-bottom: 6px; max-width: 340px; }
+  .aquagrow-login .login-brand-mark { width: 49px; height: 49px; flex-basis: 49px; }
+  .aquagrow-login .login-panel { border-radius: 18px; padding: 34px 26px; }
+  .aquagrow-login .login-heading-row { margin-bottom: 22px; }
+}
+@media (max-width: 450px) {
+  .aquagrow-login { padding: 8px; gap: 8px; }
+  .aquagrow-login .login-hero { min-height: 220px; padding: 16px; border-radius: 14px; }
+  .aquagrow-login .login-hero-title { font-size: 29px; margin-bottom: 2px; }
+  .aquagrow-login .login-hero-services { font-size: 11px; line-height: 1.5; }
+  .aquagrow-login .login-panel { border-radius: 14px; padding: 24px 19px; }
+  .aquagrow-login .login-title { font-size: 31px; }
+  .aquagrow-login .login-field > input { font-size: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .aquagrow-login *, .aquagrow-login *::before, .aquagrow-login *::after { transition-duration: .01ms !important; }
+}
