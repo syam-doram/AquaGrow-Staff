@@ -11,7 +11,7 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react';
-import { formatUnitForDisplay, isValidStockUnit } from '../utils/billingHelpers';
+import { DayCloseStockTable, type DailyStockRow, printDailyStock } from '../components/DayCloseStockTable';
 import {
   CASH_DENOMINATIONS,
   buildDenominationsPayload,
@@ -19,12 +19,6 @@ import {
   computeStaffDayClosePreview,
   formatStaffInr,
 } from '../utils/dayCloseHelpers';
-
-interface Product {
-  _id: string;
-  name: string;
-  baseStockUnit: string;
-}
 
 interface PhysicalCount {
   [productId: string]: string;
@@ -41,7 +35,15 @@ function getIstTodayKey(): string {
 
 const DayClose: React.FC = () => {
   const [dateKey, setDateKey] = useState(getIstTodayKey);
-  const [products, setProducts] = useState<Product[]>([]);
+  const [stock, setStock] = useState<any>(null);
+  const [tab, setTab] = useState<'today' | 'history'>('today');
+  const [history, setHistory] = useState<any[]>([]);
+  const [historyPage, setHistoryPage] = useState(1);
+  const [hasMore, setHasMore] = useState(false);
+  const [historyDate, setHistoryDate] = useState('');
+  const [historyDetail, setHistoryDetail] = useState<any>(null);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [stockReason, setStockReason] = useState('');
   const [preview, setPreview] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [counts, setCounts] = useState<PhysicalCount>({});
@@ -55,15 +57,25 @@ const DayClose: React.FC = () => {
   const [success, setSuccess] = useState<string | null>(null);
   const [idemKey, setIdemKey] = useState(() => `dc-staff-${Date.now()}`);
 
+  const rows: DailyStockRow[] = stock?.rows || [];
+  const allCounted = rows.every(r => counts[r.productId]?.trim() !== '' && counts[r.productId] != null && Number.isFinite(Number(counts[r.productId])) && Number(counts[r.productId]) >= 0);
+  const stockDifference = rows.some(r => counts[r.productId] != null && counts[r.productId] !== '' && Math.abs(Number(counts[r.productId]) - r.expectedQty) > 0.0000005);
+
+
   const loadDayClose = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setStock(null);
+    setCounts({});
     try {
-      const [prodRes, prevRes] = await Promise.all([
-        api.get<Product[]>('/products'),
+      const [stockRes, prevRes] = await Promise.all([
+        api.get('/dayclose/stock-preview', { params: { date: dateKey } }),
         api.get('/dayclose/preview', { params: { date: dateKey } }),
       ]);
-      setProducts(Array.isArray(prodRes.data) ? prodRes.data : []);
+      setStock(stockRes.data);
+      if (stockRes.data?.status === 'reopened') {
+        setCounts(Object.fromEntries((stockRes.data.rows || []).filter((r: DailyStockRow) => r.actualQty != null).map((r: DailyStockRow) => [r.productId, String(r.actualQty)])));
+      }
       const prev = prevRes.data || null;
       setPreview(prev);
       if (prev?.suggestedOpeningCashPaise != null) {
@@ -77,8 +89,26 @@ const DayClose: React.FC = () => {
   }, [dateKey]);
 
   useEffect(() => {
-    void loadDayClose();
-  }, [loadDayClose]);
+    if (tab === 'today') void loadDayClose();
+  }, [loadDayClose, tab]);
+
+  const loadHistory = useCallback(async (page: number) => {
+    setHistoryLoading(true);
+    setError(null);
+    try {
+      const res = await api.get('/dayclose/stock-history', { params: { page } });
+      setHistory(res.data.items || []); setHasMore(Boolean(res.data.hasMore)); setHistoryPage(page);
+    } catch (err: any) { setError(err.response?.data?.error || 'Failed to load history'); }
+    finally { setHistoryLoading(false); }
+  }, []);
+  useEffect(() => { if (tab === 'history') void loadHistory(1); }, [tab, loadHistory]);
+  const openHistory = async (date: string) => {
+    if (!date) return;
+    setHistoryDate(date); setHistoryDetail(null); setHistoryLoading(true); setError(null);
+    try { const res = await api.get('/dayclose/stock-history', { params: { date } }); setHistoryDetail(res.data); }
+    catch (err: any) { setError(err.response?.data?.error || 'Failed to load closing'); }
+    finally { setHistoryLoading(false); }
+  };
 
   const denominationsPaise = useMemo(
     () => computeStaffCashDenominationsTotalPaise(denomCounts),
@@ -116,10 +146,12 @@ const DayClose: React.FC = () => {
       return;
     }
 
-    const physicalCount: Record<string, number> = {};
-    for (const p of products) {
-      physicalCount[p._id] = Number(counts[p._id] ?? 0);
+    if (!stock?.revision || stock.locked || !allCounted || (stockDifference && !stockReason.trim())) {
+      setError('Count every product and explain any stock difference before closing.');
+      return;
     }
+    if (!window.confirm('Save and lock this date’s closing counts? Only Admin can reopen it.')) return;
+    const physicalCount = Object.fromEntries(rows.map(r => [r.productId, Number(counts[r.productId])]));
 
     setError(null);
     setSubmitting(true);
@@ -133,6 +165,8 @@ const DayClose: React.FC = () => {
         cashVarianceReason: varianceReason.trim() || undefined,
         enforceVarianceReason: true,
         physicalCount,
+        stockRevision: stock.revision,
+        stockVarianceReason: stockReason.trim(),
         staffNotes: staffNotes.trim() || undefined,
         idempotencyKey: idemKey,
       });
@@ -144,14 +178,17 @@ const DayClose: React.FC = () => {
       setManualActualRupees('');
       setVarianceReason('');
       setStaffNotes('');
+      setStockReason('');
+      await loadDayClose();
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to submit day close');
+      if (err.response?.data?.code === 'DAYCLOSE_STOCK_CHANGED') setStock(null);
     } finally {
       setSubmitting(false);
     }
   };
 
-  if (loading) {
+  if (loading && tab === 'today') {
     return (
       <div className="flex justify-center py-24">
         <Loader2 size={28} className="animate-spin text-emerald-400" />
@@ -170,11 +207,11 @@ const DayClose: React.FC = () => {
     Number(preview?.cashTransfersSentPaise || 0);
 
   return (
-    <div className="space-y-5 max-w-4xl">
+    <div className="space-y-5 max-w-7xl">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold text-white flex items-center gap-2">
-            <ClipboardCheck size={24} className="text-teal-400" /> Cash Counter Day Close
+            <ClipboardCheck size={24} className="text-teal-400" /> Daily Stock & Cash Closing
           </h1>
           <p className="text-zinc-400 text-sm mt-0.5">
             Verify counter cash denominations, cash drawer movements &amp; physical stock for IST {dateKey}.
@@ -184,12 +221,12 @@ const DayClose: React.FC = () => {
           <input
             type="date"
             value={dateKey}
-            onChange={(e) => setDateKey(e.target.value)}
+            readOnly
             className="bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-xs text-white"
           />
           <button
             type="button"
-            onClick={() => void loadDayClose()}
+            onClick={() => tab === 'history' ? void loadHistory(historyPage) : void loadDayClose()}
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-xs text-white"
           >
             <RefreshCw size={14} /> Refresh
@@ -197,6 +234,10 @@ const DayClose: React.FC = () => {
         </div>
       </div>
 
+      <div className="flex gap-2 border-b border-white/10 pb-2">
+        <button type="button" onClick={() => { setDateKey(getIstTodayKey()); setSuccess(null); setTab('today'); }} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === 'today' ? 'bg-teal-600 text-white' : 'text-zinc-400'}`}>Today</button>
+        <button type="button" onClick={() => { setTab('history'); setHistoryDetail(null); }} className={`px-4 py-2 rounded-xl text-sm font-bold ${tab === 'history' ? 'bg-teal-600 text-white' : 'text-zinc-400'}`}>History</button>
+      </div>
       {/* Role Confidentiality Notice */}
       <div className="flex items-center gap-2 p-3 rounded-xl bg-white/4 border border-white/10 text-xs text-zinc-400">
         <Lock size={14} className="text-teal-400 shrink-0" />
@@ -212,7 +253,7 @@ const DayClose: React.FC = () => {
           </div>
           <p className="text-sm">{success}</p>
           <button onClick={() => setSuccess(null)} className="mt-2 text-xs underline text-emerald-300">
-            Submit or view again
+            Dismiss
           </button>
         </div>
       )}
@@ -225,6 +266,46 @@ const DayClose: React.FC = () => {
         </div>
       )}
 
+      {tab === 'history' ? (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2 items-center">
+            <input type="date" max={getIstTodayKey()} value={historyDate} onChange={e => setHistoryDate(e.target.value)} className="bg-zinc-900 border border-white/15 rounded-xl p-2 text-white" />
+            <button type="button" onClick={() => void openHistory(historyDate)} className="bg-teal-600 rounded-xl px-4 py-2 text-white">Find date</button>
+          </div>
+          {historyLoading && <p className="text-zinc-400">Loading…</p>}
+          {!historyLoading && history.length === 0 && <p className="text-zinc-400">No saved closings yet.</p>}
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {history.map(h => <button key={h.dateKey} type="button" onClick={() => void openHistory(h.dateKey)} className="text-left border border-white/10 rounded-xl p-4 bg-white/5 hover:border-teal-400">
+              <div className="flex justify-between gap-2 text-white font-bold"><span>{h.dateKey}</span><span className="text-xs text-teal-300 capitalize">{h.status}</span></div>
+              <p className="text-xs text-zinc-400 mt-1">{h.submittedByName || 'Staff'} {h.legacy ? '· Earlier cash-only record' : ''}</p>
+            </button>)}
+          </div>
+          <div className="flex gap-2 items-center text-sm text-zinc-300">
+            <button type="button" disabled={historyPage <= 1 || historyLoading} onClick={() => void loadHistory(historyPage - 1)} className="px-3 py-2 border border-white/10 rounded-lg disabled:opacity-40">Previous</button>
+            Page {historyPage}
+            <button type="button" disabled={!hasMore || historyLoading} onClick={() => void loadHistory(historyPage + 1)} className="px-3 py-2 border border-white/10 rounded-lg disabled:opacity-40">Next</button>
+          </div>
+          {historyDetail && <div className="space-y-3">
+            <div className="flex flex-wrap justify-between items-center gap-2">
+              <h2 className="text-white font-bold">{historyDetail.dateKey} · {historyDetail.status}</h2>
+              {!historyDetail.legacy && <button type="button" onClick={() => printDailyStock(historyDetail)} className="px-3 py-2 rounded-xl bg-white/10 text-white">Print / PDF</button>}
+              {historyDetail.status === 'reopened' && <button type="button" onClick={() => { setDateKey(historyDetail.dateKey); setSuccess(null); setTab('today'); }} className="px-3 py-2 rounded-xl bg-teal-600 text-white">Correct reopened closing</button>}
+            </div>
+            {historyDetail.legacy ? <p className="text-amber-300">This older closing has no verified product snapshot. Historical quantities cannot be recovered from current stock.</p> : <DayCloseStockTable rows={historyDetail.rows || []} />}
+            {historyDetail.stockVarianceReason && <p className="text-amber-200 text-sm">Stock difference: {historyDetail.stockVarianceReason}</p>}
+          </div>}
+        </div>
+      ) : stock?.locked ? (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-teal-300 bg-teal-500/10 p-4 rounded-xl">
+            <span><Lock className="inline mr-2" size={16} /> {dateKey} saved · {stock.status}. Admin reopen required for correction.</span>
+            {!stock.legacy && <button type="button" onClick={() => printDailyStock(stock)} className="px-3 py-2 rounded-xl bg-teal-800 text-white">Print / PDF</button>}
+          </div>
+          {stock.legacy ? <p className="text-amber-300">No verified stock snapshot for this earlier closing.</p> : <DayCloseStockTable rows={rows} />}
+          {stock.stockVarianceReason && <p className="text-amber-200 text-sm">{stock.stockVarianceReason}</p>}
+        </div>
+      ) : stock && preview ? (
+        <>
       {/* Cash Drawer Movement Summary Cards */}
       {preview && (
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
@@ -274,6 +355,11 @@ const DayClose: React.FC = () => {
 
       {!success && (
         <form onSubmit={handleSubmit} className="space-y-4">
+          <DayCloseStockTable rows={rows} counts={counts} onCount={setCount} />
+          {stockDifference && <label className="block text-sm text-amber-300">Stock difference reason *
+            <textarea required value={stockReason} onChange={e => setStockReason(e.target.value)} className="mt-1 w-full rounded-xl bg-zinc-900 border border-amber-500/40 p-3 text-white" />
+          </label>}
+
           {/* Opening & Denomination Cash Count */}
           <div className="bg-white/4 border border-white/10 rounded-2xl p-4 space-y-4">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -370,44 +456,18 @@ const DayClose: React.FC = () => {
             </div>
           </div>
 
-          {/* Physical Stock Verification */}
-          <div className="bg-white/4 border border-white/8 rounded-2xl divide-y divide-white/6">
-            <div className="grid grid-cols-3 px-4 py-2.5 text-xs font-semibold text-zinc-500 uppercase tracking-widest">
-              <span>Product Stock Check</span>
-              <span className="text-center">Unit</span>
-              <span className="text-right">Physical Count</span>
-            </div>
-            {products.map((p) => (
-              <div key={p._id} className="grid grid-cols-3 items-center px-4 py-3">
-                <span className="text-sm text-white font-medium">{p.name}</span>
-                <span className={`text-xs text-center ${isValidStockUnit(p.baseStockUnit) ? 'text-zinc-500' : 'text-rose-400'}`}>
-                  {formatUnitForDisplay(p.baseStockUnit)}
-                </span>
-                <div className="flex justify-end">
-                  <input
-                    type="number"
-                    min="0"
-                    step="any"
-                    value={counts[p._id] ?? ''}
-                    onChange={(e) => setCount(p._id, e.target.value)}
-                    placeholder="0"
-                    className="w-24 bg-white/5 border border-white/10 rounded-xl px-3 py-1.5 text-sm text-white text-right outline-none focus:border-teal-500/60 transition"
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
-
           <button
             type="submit"
-            disabled={submitting || (cashCalc.requiresVarianceReason && !varianceReason.trim())}
+            disabled={submitting || !stock?.revision || !allCounted || (stockDifference && !stockReason.trim()) || (cashCalc.requiresVarianceReason && !varianceReason.trim())}
             className="w-full flex items-center justify-center gap-2 py-3 bg-teal-600 hover:bg-teal-500 disabled:opacity-60 text-white font-bold rounded-2xl text-sm transition cursor-pointer"
           >
             {submitting && <Loader2 size={16} className="animate-spin" />}
-            {submitting ? 'Submitting…' : 'Submit Cash Counter Day Close'}
+            {submitting ? 'Submitting…' : 'Close & Save This Date'}
           </button>
         </form>
       )}
+        </>
+      ) : <p className="text-zinc-400">Refresh to load the closing preview.</p>}
     </div>
   );
 };
