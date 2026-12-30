@@ -1,0 +1,58 @@
+.po-receiving-print-dialog {
+  position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column;
+  background: #e7edf0; color: #172b3d; font-family: Arial, sans-serif;
+}
+.po-receiving-print-toolbar {
+  flex: none; padding: 12px 20px; display: flex; align-items: center; justify-content: space-between;
+  flex-wrap: wrap; gap: 12px; background: white; border-bottom: 1px solid #d0dde3;
+}
+.po-receiving-print-toolbar strong, .po-receiving-print-toolbar small { display:block; }
+.po-receiving-print-toolbar small { margin-top: 3px; color:#526778; font-size: 12px; }
+.po-receiving-print-actions { display:flex; gap:8px; }
+.po-receiving-print-actions button {
+  display:inline-flex; align-items:center; gap:7px; padding:10px 15px; border:1px solid #c7d4dc;
+  border-radius:8px; color:#193047; background:white; font-size:13px; font-weight:bold; cursor:pointer;
+}
+.po-receiving-print-actions .po-receiving-print-primary { background:#087f76; border-color:#087f76; color:white; }
+.po-receiving-print-scroll { flex:1; min-height:0; overflow:auto; padding:18px; }
+.po-receiving-print-page {
+  box-sizing:border-box; width:279mm; max-width:none; min-height:190mm; margin:0 auto 18px;
+  background:white; color:#172b3d; padding:6mm; border:1px solid #d5dde2;
+  box-shadow:0 2px 18px #20334b15; font-size:10pt; line-height:1.25;
+}
+.po-receiving-print-page * { box-sizing:border-box; }
+.po-receiving-print-heading { display:flex; justify-content:space-between; gap:10px; align-items:flex-start; border-bottom:2px solid #253c4b; padding-bottom:2mm; }
+.po-receiving-print-heading h1 { font-size:16pt; font-weight:800; margin:0; }
+.po-receiving-print-heading h2 { font-size:11pt; font-weight:600; margin:1mm 0 0; }
+.po-receiving-print-heading > div:last-child { text-align:right; }
+.po-receiving-print-heading strong { font-size:13pt; }
+.po-receiving-print-heading span, .po-receiving-print-product-head span { display:block; font-size:9pt; }
+.po-receiving-print-meta { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:1.7mm 4mm; margin:2mm 0; font-size:9pt; }
+.po-receiving-print-meta > div { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px; min-width:0; overflow-wrap:anywhere; }
+.po-receiving-print-page i { display:inline-block; flex:1; min-width:20mm; border-bottom:1px solid #657780; height:3mm; }
+.po-receiving-print-instructions { margin:2mm 0; font-size:8.3pt; }
+.po-receiving-print-product { margin:2mm 0; break-inside:avoid; page-break-inside:avoid; }
+.po-receiving-print-product-head { display:flex; align-items:flex-start; justify-content:space-between; gap:3mm; background:#edf3f5; border:1px solid #9aabb6; border-bottom:0; padding:1.5mm 2mm; }
+.po-receiving-print-product-head > div:first-child { flex:1; min-width:0; overflow-wrap:anywhere; }
+.po-receiving-print-product-head > div:first-child > b { font-size:10.5pt; }
+.po-receiving-print-counts { display:flex; gap:4mm; align-items:center; flex:none; }
+.po-receiving-print-tax { display:flex; border:1px solid #9aabb6; border-bottom:0; padding:1.2mm 2mm; gap:6mm; font-size:8.5pt; }
+.po-receiving-print-tax span { display:flex; flex:1; align-items:baseline; gap:4px; }
+.po-receiving-print-page table { width:100%; border-collapse:collapse; table-layout:fixed; }
+.po-receiving-print-page th, .po-receiving-print-page td { border:1px solid #81949e; padding:1mm; text-align:center; color:#172b3d; }
+.po-receiving-print-page th { background:#edf3f5; font-size:8.1pt; line-height:1.15; font-weight:700; }
+.po-receiving-print-page td { height:9mm; background:white; vertical-align:top; }
+.po-receiving-print-footer { display:flex; gap:5mm; align-items:center; margin-top:3mm; padding-top:2mm; border-top:1px solid #9aabb6; font-size:8.5pt; break-inside:avoid; }
+.po-receiving-print-footer > div { display:flex; flex:1; gap:3px; align-items:baseline; }
+.po-receiving-print-footer > strong { white-space:nowrap; }
+@page poReceivingChecklist { size:A4 landscape; margin:9mm; }
+@media print {
+  body:has(> .po-receiving-print-dialog) { margin:0 !important; padding:0 !important; overflow:visible !important; background:white !important; }
+  body:has(> .po-receiving-print-dialog) > :not(.po-receiving-print-dialog) { display:none !important; }
+  .po-receiving-print-dialog { position:static !important; display:block; background:white; color:#000; overflow:visible !important; }
+  .po-receiving-print-toolbar { display:none !important; }
+  .po-receiving-print-scroll { padding:0; overflow:visible !important; }
+  .po-receiving-print-page { page:poReceivingChecklist; width:auto; min-height:0; margin:0; padding:0; border:0; box-shadow:none; break-after:page; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+  .po-receiving-print-page:last-child { break-after:auto; }
+  .po-receiving-print-page th,.po-receiving-print-page td { color:#000; }
+}

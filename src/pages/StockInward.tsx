@@ -18,11 +18,11 @@ import {
   Printer,
   RefreshCw,
   Trash2,
-  X,
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import StaffPoLogistics from "../components/StaffPoLogistics";
+import PoReceivingChecklist from "../components/PoReceivingChecklist";
 import PreviousReceivingBatchPicker from '../components/PreviousReceivingBatchPicker';
 import { applyPreviousReceivingBatch, editReceivingBatchNumber, type PreviousReceivingBatch } from '../utils/previousReceivingBatch';
 import { canReceiveStock, hasStaffPermission } from '../utils/staffAccess';
@@ -147,7 +147,8 @@ const StockInward: React.FC = () => {
   const [error, setError] = useState('');
   const [submittedResult, setSubmittedResult] = useState<any>(null);
   const [inspectedInvoice, setInspectedInvoice] = useState<any>(null);
-  const [checklistOpen, setChecklistOpen] = useState(false);
+  const [checklistPo, setChecklistPo] = useState<any>(null);
+  const closeChecklist = useCallback(() => setChecklistPo(null), []);
 
   useEffect(() => {
     if (!(lines.length || selectedProductId || invoiceNumber || invoiceNotes || attachmentUrl || attachmentReading || transportDirty || staffFlaggedCommercialIssue || staffCommercialIssueNote)) return;
@@ -282,7 +283,7 @@ const StockInward: React.FC = () => {
     setInvoiceNumber(''); setInvoiceDate(getIstDateKey()); setReceivedDate(getIstDateKey());
     setInvoiceNotes(''); setAttachmentUrl(''); setAttachmentName('');
     setStaffFlaggedCommercialIssue(false); setStaffCommercialIssueNote('');
-    setSubmittedResult(null); setInspectedInvoice(null); setChecklistOpen(false);
+    setSubmittedResult(null); setInspectedInvoice(null); setChecklistPo(null);
     setSubmittedInvoices([]); setError(''); setLoadingPos(false);
     setPanel('transport'); setTransportDirty(false); setTransportBusy(false); setAttachmentReading(false);
     return true;
@@ -601,7 +602,7 @@ const StockInward: React.FC = () => {
   return (
     <div className="po-workspace">
       <div className="space-y-4">
-      <div className={`space-y-4 ${checklistOpen ? 'staff-no-print' : ''}`}>
+      <div className="space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold text-white flex items-center gap-2">
@@ -621,7 +622,7 @@ const StockInward: React.FC = () => {
       </div>
 
       {tab === "present" && !canReceive && <div role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-300">
-        {lang === 'te' ? 'చూడటానికి మాత్రమే అనుమతి ఉంది. స్టాక్ రిసీవ్ చేయడానికి అడ్మిన్ అనుమతి అవసరం.' : 'Receipt submission requires purchases:receive. Vehicle updates have separate logistics permissions.'}
+        {lang === 'te' ? 'చూడటానికి మాత్రమే అనుమతి ఉంది. స్టాక్ రిసీవ్ చేయడానికి అడ్మిన్ అనుమతి అవసరం.' : 'Receipt submission requires purchases:receive. Full vehicle and cost editing requires logistics permission.'}
       </div>}
 
       {/* Review Gate Notice */}
@@ -697,7 +698,8 @@ const StockInward: React.FC = () => {
                     <td>{formatDateDMY(po.orderDate || po.createdAt)}</td><td className="po-num">{po.items?.length || 0}</td>
                     <td className="po-num">{formatQty(counts.ordered)}</td><td className="po-num po-posted">{formatQty(counts.posted)}</td><td className="po-num po-review">{formatQty(counts.inReview)}</td><td className="po-num po-pending">{formatQty(counts.toReceive)}</td>
                     <td><span className={`po-status ${state}`}>{state === 'review' ? 'Awaiting GRN' : readableStatus(po.status)}</span></td>
-                    <td><button type="button" className="po-button po-button-small" onClick={() => handleSelectPo(po)}>{text('Open PO', 'PO తెరవండి')} <ArrowRight size={14}/></button></td>
+                    <td><div className="flex flex-wrap gap-2"><button type="button" className="po-button po-button-small" onClick={() => handleSelectPo(po)}>{text('Open PO', 'PO తెరవండి')} <ArrowRight size={14}/></button>
+                      {tab === 'present' && <button type="button" className="po-button po-secondary po-button-small" aria-label={`Print godown checklist for ${po.poNumber}`} onClick={() => setChecklistPo(po)}><Printer size={14}/> Checklist</button>}</div></td>
                   </tr>;
                 })}</tbody>
               </table>
@@ -709,7 +711,7 @@ const StockInward: React.FC = () => {
           <div className="po-header-top">
             <button type="button" disabled={submitting || transportBusy} className="po-button po-secondary" onClick={clearPo}><ArrowLeft size={16}/> {tab === 'present' ? text('Present orders', 'ప్రస్తుత ఆర్డర్లు') : text('History', 'చరిత్ర')}</button>
             <div className="po-header-actions">
-              <button type="button" data-testid="print-po-receiving-checklist-btn" onClick={() => setChecklistOpen(true)} className="po-button po-secondary"><Printer size={16}/> {text('Print checklist', 'చెక్‌లిస్ట్ ప్రింట్')}</button>
+              <button type="button" data-testid="print-po-receiving-checklist-btn" onClick={() => setChecklistPo(selectedPo)} className="po-button po-secondary"><Printer size={16}/> {text('Print godown checklist', 'గోదాం చెక్‌లిస్ట్ ప్రింట్')}</button>
             </div>
           </div>
           <div className="po-header-title">
@@ -736,7 +738,7 @@ const StockInward: React.FC = () => {
           </button>)}
         </nav>
         <div hidden={panel !== 'transport'} className="po-panel">
-          <StaffPoLogistics key={selectedPoId} poId={selectedPoId} canEdit={canLogistics} refreshKey={poRefresh} onDirtyChange={setTransportDirty} onBusyChange={setTransportBusy} onSaved={() => { void loadBootstrapAndQueue(); }} />
+          <StaffPoLogistics key={selectedPoId} poId={selectedPoId} canEdit={canLogistics} canAddVehicle={canReceive} refreshKey={poRefresh} onDirtyChange={setTransportDirty} onBusyChange={setTransportBusy} onSaved={() => { void loadBootstrapAndQueue(); }} />
           <div className="po-panel-actions"><button type="button" className="po-button" onClick={() => goToPanel('products')}>{text('Go to products', 'ప్రొడక్ట్స్ చూడండి')} <ArrowRight size={16}/></button></div>
         </div>
         {(panel === 'products' || panel === 'submit') && <form onSubmit={handleSubmitInvoice} className="space-y-4" noValidate={panel !== 'submit'}>
@@ -1420,124 +1422,7 @@ const StockInward: React.FC = () => {
       </div>}
 
       </div>
-      {/* Printable PO Receiving Checklist Modal */}
-      {checklistOpen && selectedPo && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 staff-print-sheet"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Printable PO Receiving Checklist"
-        >
-          <div className="bg-white text-slate-900 rounded-xl max-w-6xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4 shadow-2xl staff-print-sheet">
-            <div className="flex items-start justify-between border-b-2 border-slate-800 pb-3">
-              <div>
-                <h2 className="text-lg font-extrabold text-slate-950">KAKATIYA AQUA NEEDS</h2>
-                <p className="text-xs text-slate-600">Warehouse &amp; Shop Physical Receiving Verification Sheet</p>
-              </div>
-              <div className="text-right">
-                <p className="text-sm font-bold text-slate-950 uppercase">PO RECEIVING CHECKLIST</p>
-                <p className="text-xs font-mono font-bold text-slate-800">{selectedPo.poNumber}</p>
-                <p className="text-[11px] text-slate-600">
-                  PO Date: {formatDateDMY(selectedPo.orderDate || selectedPo.createdAt)} · Printed: {formatDateDMY(getIstDateKey())}
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs bg-slate-50 border border-slate-300 rounded-lg p-3">
-              <div>
-                <span className="text-slate-500 block">Supplier</span>
-                <strong>{suppliers.find((s) => s._id === selectedSupplierId)?.name || selectedPo.supplierName || '—'}</strong>
-              </div>
-              <div>
-                <span className="text-slate-500 block">Company / Brand</span>
-                <strong>{selectedPo.companyName || '—'}</strong>
-              </div>
-              <div>
-                <span className="text-slate-500 block">PO Status</span>
-                <strong>{selectedPo.status}</strong>
-              </div>
-              <div>
-                <span className="text-slate-500 block">Supplier Inv # / Received Date</span>
-                <strong className="font-mono">{invoiceNumber || '________________'}</strong>
-              </div>
-            </div>
-
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-xs border-collapse border border-slate-400">
-                <thead>
-                  <tr className="bg-slate-200 text-slate-900">
-                    <th className="border border-slate-400 px-2 py-1.5">S.No</th>
-                    <th className="border border-slate-400 px-2 py-1.5">Product &amp; Pack</th>
-                    <th className="border border-slate-400 px-2 py-1.5 text-right">Ordered</th>
-                    <th className="border border-slate-400 px-2 py-1.5 text-right">To receive</th>
-                    <th className="border border-slate-400 px-2 py-1.5">Received Qty</th>
-                    <th className="border border-slate-400 px-2 py-1.5">Manufacturer Batch #</th>
-                    <th className="border border-slate-400 px-2 py-1.5">Expiry Date</th>
-                    <th className="border border-slate-400 px-2 py-1.5">Printed MRP</th>
-                    {isFinancialUser && <th className="border border-slate-400 px-2 py-1.5">Wholesale Rate</th>}
-                    <th className="border border-slate-400 px-2 py-1.5">Damaged Qty</th>
-                    <th className="border border-slate-400 px-2 py-1.5">Remarks</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {(selectedPo.items || []).map((it: any, idx: number) => (
-                    <tr key={it._id || idx}>
-                      <td className="border border-slate-400 px-2 py-2">{idx + 1}</td>
-                      <td className="border border-slate-400 px-2 py-2">
-                        <strong>{it.productName}</strong>
-                        <div className="text-[10px] text-slate-600">
-                          {it.packageType} · {it.packSize} {formatUnitForDisplay(it.measurementUnit)}
-                        </div>
-                      </td>
-                      <td className="border border-slate-400 px-2 py-2 text-right font-mono">{it.orderedPackages}</td>
-                      <td className="border border-slate-400 px-2 py-2 text-right font-mono font-bold">{formatQty(poLineProgress(it).toReceive)}</td>
-                      <td className="border border-slate-400 px-2 py-2 min-w-[75px]">&nbsp;</td>
-                      <td className="border border-slate-400 px-2 py-2 min-w-[95px]">&nbsp;</td>
-                      <td className="border border-slate-400 px-2 py-2 min-w-[80px]">&nbsp;</td>
-                      <td className="border border-slate-400 px-2 py-2 min-w-[70px]">&nbsp;</td>
-                      {isFinancialUser && <td className="border border-slate-400 px-2 py-2 min-w-[75px]">&nbsp;</td>}
-                      <td className="border border-slate-400 px-2 py-2 min-w-[65px]">&nbsp;</td>
-                      <td className="border border-slate-400 px-2 py-2 min-w-[100px]">&nbsp;</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="grid grid-cols-3 gap-6 pt-6 text-xs text-slate-800 border-t border-slate-300">
-              <div>
-                <p className="font-bold">Received &amp; Verified By (Staff)</p>
-                <p className="mt-6 border-t border-slate-500 pt-1 text-[10px]">Name &amp; Signature</p>
-              </div>
-              <div>
-                <p className="font-bold">Vehicle / Transporter Ref</p>
-                <p className="mt-6 border-t border-slate-500 pt-1 text-[10px]">LR / Vehicle No.</p>
-              </div>
-              <div>
-                <p className="font-bold">Admin / Accounts Verification</p>
-                <p className="mt-6 border-t border-slate-500 pt-1 text-[10px]">Authorized Signature</p>
-              </div>
-            </div>
-
-            <div className="flex justify-end gap-2 pt-3 border-t border-slate-200 staff-no-print">
-              <button
-                type="button"
-                onClick={() => setChecklistOpen(false)}
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 text-slate-800 text-xs font-semibold hover:bg-slate-100 cursor-pointer"
-              >
-                <X size={13} /> Close
-              </button>
-              <button
-                type="button"
-                onClick={() => window.print()}
-                className="inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-700 cursor-pointer"
-              >
-                <Printer size={13} /> Print / Save Checklist PDF
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {checklistPo && <PoReceivingChecklist po={checklistPo} supplier={supplierName(checklistPo)} onClose={closeChecklist} />}
       </div>
     </div>
   );

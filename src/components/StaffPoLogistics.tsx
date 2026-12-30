@@ -18,7 +18,7 @@ const costs = [
 const money = (v: number) => (v / 100).toLocaleString('en-IN', { style: 'currency', currency: 'INR' });
 const inputClass = 'w-full bg-zinc-950 border border-white/15 rounded-xl px-3 py-2.5 text-sm text-white disabled:opacity-70';
 
-export default function StaffPoLogistics({ poId, canEdit, onSaved, onDirtyChange, onBusyChange, refreshKey = 0 }: { poId: string; canEdit: boolean; onSaved: () => void; onDirtyChange?: (dirty: boolean) => void; onBusyChange?: (busy: boolean) => void; refreshKey?: number }) {
+export default function StaffPoLogistics({ poId, canEdit, canAddVehicle = false, onSaved, onDirtyChange, onBusyChange, refreshKey = 0 }: { poId: string; canEdit: boolean; canAddVehicle?: boolean; onSaved: () => void; onDirtyChange?: (dirty: boolean) => void; onBusyChange?: (busy: boolean) => void; refreshKey?: number }) {
   const { lang } = useStaffI18n();
   const [data, setData] = useState<any>(null);
   const [values, setValues] = useState<Record<string, string>>({});
@@ -31,15 +31,18 @@ export default function StaffPoLogistics({ poId, canEdit, onSaved, onDirtyChange
   const shipments: any[] = data?.shipments || [];
   const active = shipments.find(s => s.logisticsStatus !== 'grn_completed');
   const report = active?.staffCostReport;
-  const disabled = !canEdit || busy || !data;
-  const costDisabled = disabled || report?.status === 'RECORDED';
+  const vehicleSource = active || (!shipments.length ? data?.vehicleDetails : undefined);
+  const missingVehicle = Boolean(data && !String(vehicleSource?.vehicleNumber || '').trim());
+  const addOnly = !canEdit && canAddVehicle && missingVehicle;
+  const disabled = (!canEdit && !addOnly) || busy || !data;
+  const costDisabled = !canEdit || disabled || report?.status === 'RECORDED';
   const canResubmit = canEdit && report?.status === 'REJECTED';
-  const dirty = Boolean(canEdit && initial && (JSON.stringify(values) !== JSON.stringify(initial.values) || JSON.stringify(amounts) !== JSON.stringify(initial.amounts)));
+  const dirty = Boolean((canEdit || addOnly) && initial && (JSON.stringify(values) !== JSON.stringify(initial.values) || JSON.stringify(amounts) !== JSON.stringify(initial.amounts)));
   useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => { onBusyChange?.(busy); }, [busy, onBusyChange]);
   const restore = () => { if (initial) { setValues(initial.values); setAmounts(initial.amounts); setError(''); } };
-  const display = active || shipments[0] || data?.vehicleDetails || {};
-  const currentStage = display.logisticsStatus || data?.logisticsStatus || 'awaiting_loading';
+  const display = active || (canEdit || addOnly ? vehicleSource : shipments[0] || vehicleSource) || {};
+  const currentStage = display.logisticsStatus || ((canEdit || addOnly) && !active && shipments.length ? 'awaiting_loading' : data?.logisticsStatus) || 'awaiting_loading';
   const reportTotal = costs.reduce((sum, [key]) => sum + (Number(amounts[key]) || 0), 0);
   const recordedTotal = (data?.recordedTransportCosts || []).reduce((n: number, c: any) => n + Number(c.amountPaise || 0), 0);
   useEffect(() => {
@@ -71,6 +74,26 @@ export default function StaffPoLogistics({ poId, canEdit, onSaved, onDirtyChange
   const save = async () => {
     if (disabled || (!dirty && !canResubmit)) return;
     setError(''); setSuccess('');
+    if (addOnly) {
+      const vehicleNumber = (values.vehicleNumber || '').trim().toUpperCase();
+      if (!vehicleNumber || !/^[A-Z0-9][A-Z0-9 -]*$/.test(vehicleNumber)) {
+        setError('Enter the actual vehicle registration number.'); return;
+      }
+      setBusy(true);
+      try {
+        await api.put('/shop/stock-inward/pos/' + encodeURIComponent(poId) + '/vehicle', {
+          vehicleNumber, ownership: values.ownership, vehicleType: values.vehicleType,
+          driverName: values.driverName, driverPhone: values.driverPhone,
+        });
+        setSuccess('Vehicle added to this PO.');
+        setInitial({ values, amounts });
+        setReload(n => n + 1);
+        onSaved();
+      } catch (err: any) {
+        setError(err?.response?.data?.error || 'Unable to add vehicle details.');
+      } finally { setBusy(false); }
+      return;
+    }
     const parsed: Record<string, number> = {};
     for (const [key] of costs) {
       const value = (amounts[key] || '').trim();
@@ -97,8 +120,8 @@ export default function StaffPoLogistics({ poId, canEdit, onSaved, onDirtyChange
     } catch (err: any) { setError(err?.response?.data?.error || 'Unable to save vehicle details.'); }
     finally { setBusy(false); }
   };
-  const field = (key: string, label: string) => <label className="text-xs text-zinc-400 space-y-1">{label}
-    <input className={inputClass} disabled={disabled} value={values[key] || ''} onChange={e => setValues(v => ({ ...v, [key]: e.target.value }))} />
+  const field = (key: string, label: string, lock = false, placeholder = "") => <label className="text-xs text-zinc-400 space-y-1">{label}
+    <input className={inputClass} disabled={disabled || lock} placeholder={placeholder} maxLength={key === "vehicleNumber" ? 40 : key === "driverPhone" ? 30 : key === "notes" ? 500 : 160} value={values[key] || ''} onChange={e => setValues(v => ({ ...v, [key]: e.target.value }))} />
   </label>;
   return <section className="po-surface po-logistics">
     <div className="po-section-header"><div><h2 className="flex items-center gap-2"><Truck size={20} /> {lang === 'te' ? 'వాహనం & రవాణా ఖర్చులు' : 'Vehicle & transport costs'}</h2><p>Delivery details and transport expense reporting for this PO.</p></div>{data && <span className="po-status">{stageLabel[currentStage] || currentStage}</span>}</div>
@@ -107,7 +130,7 @@ export default function StaffPoLogistics({ poId, canEdit, onSaved, onDirtyChange
     {!data ? (!error && <p className="text-xs text-zinc-400">Loading vehicle details...</p>) : <>
       <div className="po-logistics-summary">
         <div><span>Shipment</span><strong>{display.shipmentNumber || 'Not created'}</strong></div>
-        <div><span>Vehicle number</span><strong>{display.vehicleNumber || '—'}</strong></div>
+        <div><span>Vehicle number</span><strong>{display.vehicleNumber || 'Not added'}</strong></div>
         <div><span>Driver / mobile</span><strong>{display.driverName || '—'}</strong><small>{display.driverPhone || ''}</small></div>
         <div><span>Recorded expenses</span><strong className="po-posted">{money(recordedTotal)}</strong></div>
       </div>
@@ -116,7 +139,8 @@ export default function StaffPoLogistics({ poId, canEdit, onSaved, onDirtyChange
         return <div key={stage} className={position >= i ? 'is-complete' : ''}><span>{position >= i ? <CheckCircle2 size={15}/> : <i/>}</span>{stageLabel[stage]}</div>;
       })}</div>
       {canEdit ? <>
-        <div className="po-subheading">Vehicle & delivery information</div>
+        <div className="po-subheading">{missingVehicle ? 'Add vehicle details' : 'Vehicle & delivery information'}</div>
+        {missingVehicle && <p className="po-warning">No vehicle recorded for this delivery. Enter the actual registration number and driver details from the godown.</p>}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           <label className="text-xs text-zinc-400 space-y-1">Delivery stage<select className={inputClass} disabled={disabled} value={values.logisticsStatus}
             onChange={e => setValues(v => ({ ...v, logisticsStatus: e.target.value }))}>
@@ -124,7 +148,7 @@ export default function StaffPoLogistics({ poId, canEdit, onSaved, onDirtyChange
           </select></label>
           <label className="text-xs text-zinc-400 space-y-1">Vehicle ownership<select className={inputClass} disabled={disabled} value={values.ownership} onChange={e => setValues(v => ({ ...v, ownership: e.target.value }))}><option value="hired">Hired</option><option value="own">Own</option></select></label>
           <label className="text-xs text-zinc-400 space-y-1">Vehicle type<select className={inputClass} disabled={disabled} value={values.vehicleType} onChange={e => setValues(v => ({ ...v, vehicleType: e.target.value }))}>{['auto','mini_lorry','lorry','truck','pickup','other'].map(t => <option key={t} value={t}>{t.replace('_',' ')}</option>)}</select></label>
-          {field('vehicleNumber','Vehicle number')}{field('driverName','Driver name')}{field('driverPhone','Driver mobile')}
+          {field('vehicleNumber','Vehicle number', false, 'e.g. AP26 AB 1234')}{field('driverName','Driver name')}{field('driverPhone','Driver mobile')}
           {field('supplierLoadingLocation','Loading location')}{field('shopUnloadingLocation','Unloading location')}{field('notes','Delivery notes')}
         </div>
         <div className="border-t border-white/10 pt-3 space-y-3">
@@ -135,11 +159,29 @@ export default function StaffPoLogistics({ poId, canEdit, onSaved, onDirtyChange
           <p className="text-xs text-zinc-400">Staff amounts are reported to Admin. No expense payment or stock increase is made by saving here.</p>
           <div className="po-panel-actions">
             {dirty && <button type="button" disabled={busy} className="po-button po-secondary" onClick={restore}>Discard changes</button>}
-            <button type="button" disabled={disabled || (!dirty && !canResubmit)} onClick={save} className="po-button">{busy ? 'Saving...' : canResubmit && !dirty ? 'Resubmit costs' : 'Save vehicle & costs'}</button>
+            <button type="button" disabled={disabled || (!dirty && !canResubmit)} onClick={save} className="po-button">{busy ? 'Saving...' : canResubmit && !dirty ? 'Resubmit costs' : missingVehicle ? 'Add vehicle / save costs' : 'Save vehicle & costs'}</button>
           </div>
         </div>
-      </> : <p className="po-muted">Read-only shipment details. Editing requires purchases:logistics:manage on an open PO.</p>}
-      {shipments.length === 0 && !canEdit && <p className="text-xs text-zinc-400">No shipment records.</p>}
+      </> : addOnly ? <>
+        <div className="po-subheading">Add missing vehicle</div>
+        <p className="po-warning">No vehicle number was entered for this delivery. Receiving staff can add it now. Existing details, logistics status and expenses cannot be changed here.</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+          {field('vehicleNumber', 'Vehicle registration number *', false, 'e.g. AP26 AB 1234')}
+          {field('driverName', 'Driver name', Boolean(vehicleSource?.driverName))}
+          {field('driverPhone', 'Driver mobile', Boolean(vehicleSource?.driverPhone))}
+          <label className="text-xs text-zinc-400 space-y-1">Vehicle ownership
+            <select className={inputClass} disabled={disabled || Boolean(vehicleSource?.ownership)} value={values.ownership} onChange={e => setValues(v => ({ ...v, ownership: e.target.value }))}><option value="hired">Hired</option><option value="own">Own</option></select>
+          </label>
+          <label className="text-xs text-zinc-400 space-y-1">Vehicle type
+            <select className={inputClass} disabled={disabled || Boolean(vehicleSource?.vehicleType)} value={values.vehicleType} onChange={e => setValues(v => ({ ...v, vehicleType: e.target.value }))}>{['auto','mini_lorry','lorry','truck','pickup','other'].map(t => <option key={t} value={t}>{t.replace('_',' ')}</option>)}</select>
+          </label>
+        </div>
+        <div className="po-panel-actions">
+          {dirty && <button type="button" disabled={busy} className="po-button po-secondary" onClick={restore}>Discard changes</button>}
+          <button type="button" disabled={disabled || !values.vehicleNumber?.trim()} onClick={save} className="po-button">{busy ? 'Saving...' : 'Add vehicle'}</button>
+        </div>
+      </> : <p className="po-muted">Read-only shipment details. Editing existing vehicle details, stages or costs requires logistics permission on an open PO.</p>}
+      {shipments.length === 0 && !canEdit && !addOnly && <p className="text-xs text-zinc-400">No shipment records.</p>}
       {!!data.recordedTransportCosts?.length && <div className="po-logistics-record">
         <div className="flex justify-between items-center text-xs"><strong>Admin-recorded transport expenses</strong><b className="text-emerald-300">{money(data.recordedTransportCosts.reduce((n: number, c: any) => n + Number(c.amountPaise || 0), 0))}</b></div>
         {data.recordedTransportCosts.map((c: any) => <div key={c._id} className="flex justify-between text-xs text-zinc-300"><span>{String(c.category).replaceAll('_', ' ')} {shipments.find(s => String(s._id) === String(c.shipmentId))?.shipmentNumber || ''}</span><span>{money(Number(c.amountPaise || 0))}</span></div>)}
