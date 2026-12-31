@@ -76,3 +76,27 @@ export function formatStaffInr(paise?: number | null): string {
   const rupees = Number(paise || 0) / 100;
   return `₹${rupees.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
+
+export interface StaffCloseSchedule {
+  serverNowMs: number;
+  opensAtMs: number;
+  closesAtMs: number;
+  historicalCorrection: boolean;
+}
+
+/** Use elapsed monotonic browser time since receipt of the server schedule, not the device wall clock. */
+export function getStaffCloseWindowState(schedule: StaffCloseSchedule | null | undefined, elapsedMs: number) {
+  if (!schedule || ![schedule.serverNowMs, schedule.opensAtMs, schedule.closesAtMs, elapsedMs].every(Number.isFinite)
+    || schedule.closesAtMs <= schedule.opensAtMs) return 'unavailable';
+  if (schedule.historicalCorrection === true) return 'open';
+  const now = schedule.serverNowMs + Math.max(0, elapsedMs);
+  return now < schedule.opensAtMs ? 'waiting' : now >= schedule.closesAtMs ? 'expired' : 'open';
+}
+
+/** Blank or invalid amounts are not physical counts. An explicit zero is valid. */
+export function parseStaffPhysicalCashPaise(input: string): number | null {
+  const value = input.trim();
+  if (!/^(?:\d+(?:\.\d{0,2})?|\.\d{1,2})$/.test(value)) return null;
+  const result = Math.round(Number(value) * 100);
+  return Number.isSafeInteger(result) && result >= 0 ? result : null;
+}

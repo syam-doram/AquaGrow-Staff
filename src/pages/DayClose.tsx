@@ -4,7 +4,7 @@ import api from '../services/api';
 import {
   AlertCircle,
   Banknote,
-  Calculator,
+  Clock,
   CheckCircle2,
   ClipboardCheck,
   Loader2,
@@ -14,9 +14,8 @@ import {
 } from 'lucide-react';
 import { DayCloseStockTable, type DailyStockRow, printDailyStock } from '../components/DayCloseStockTable';
 import {
-  CASH_DENOMINATIONS,
-  buildDenominationsPayload,
-  computeStaffCashDenominationsTotalPaise,
+  getStaffCloseWindowState,
+  parseStaffPhysicalCashPaise,
   computeStaffDayClosePreview,
   formatStaffInr,
 } from '../utils/dayCloseHelpers';
@@ -48,9 +47,9 @@ const DayClose: React.FC = () => {
   const [preview, setPreview] = useState<any>(null);
   const [loading, setLoading] = useState(true);
   const [counts, setCounts] = useState<PhysicalCount>({});
-  const [openingRupees, setOpeningRupees] = useState('0');
-  const [manualActualRupees, setManualActualRupees] = useState('');
-  const [denomCounts, setDenomCounts] = useState<Record<number, string>>({});
+  const [actualCashRupees, setActualCashRupees] = useState('');
+  const [scheduleReceivedAt, setScheduleReceivedAt] = useState<number | null>(null);
+  const [clockTick, setClockTick] = useState(() => performance.now());
   const [varianceReason, setVarianceReason] = useState('');
   const [staffNotes, setStaffNotes] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -61,27 +60,42 @@ const DayClose: React.FC = () => {
   const rows: DailyStockRow[] = stock?.rows || [];
   const allCounted = rows.every(r => countToBase(r, counts[r.productId]) != null);
   const stockDifference = rows.some(r => Math.abs(closingVariance(r, counts[r.productId]) ?? 0) > 0.0000005);
+  const closeWindow = getStaffCloseWindowState(
+    scheduleReceivedAt == null ? null : stock?.closeSchedule,
+    scheduleReceivedAt == null ? 0 : clockTick - scheduleReceivedAt
+  );
+  useEffect(() => {
+    const tick = () => setClockTick(performance.now());
+    const timer = window.setInterval(tick, 1000);
+    document.addEventListener('visibilitychange', tick);
+    return () => { window.clearInterval(timer); document.removeEventListener('visibilitychange', tick); };
+  }, []);
 
 
   const loadDayClose = useCallback(async () => {
     setLoading(true);
     setError(null);
     setStock(null);
+    setPreview(null);
+    setScheduleReceivedAt(null);
     setCounts({});
+    setActualCashRupees('');
+    setVarianceReason('');
+    setStaffNotes('');
+    setStockReason('');
     try {
       const [stockRes, prevRes] = await Promise.all([
         api.get('/dayclose/stock-preview', { params: { date: dateKey } }),
         api.get('/dayclose/preview', { params: { date: dateKey } }),
       ]);
+      setScheduleReceivedAt(performance.now());
+      setClockTick(performance.now());
       setStock(stockRes.data);
       if (stockRes.data?.status === 'reopened') {
         setCounts(Object.fromEntries((stockRes.data.rows || []).filter((r: DailyStockRow) => r.actualQty != null).map((r: DailyStockRow) => [r.productId, countInputFromBase(r, r.actualQty!)])));
       }
       const prev = prevRes.data || null;
       setPreview(prev);
-      if (prev?.suggestedOpeningCashPaise != null) {
-        setOpeningRupees(String(Number(prev.suggestedOpeningCashPaise || 0) / 100));
-      }
     } catch (err: any) {
       setError(err.response?.data?.error || 'Failed to load Cash Counter closing preview');
     } finally {
@@ -111,38 +125,32 @@ const DayClose: React.FC = () => {
     finally { setHistoryLoading(false); }
   };
 
-  const denominationsPaise = useMemo(
-    () => computeStaffCashDenominationsTotalPaise(denomCounts),
-    [denomCounts]
-  );
-
-  const manualActualCashPaise = useMemo(() => {
-    if (manualActualRupees.trim() === '') return null;
-    const n = Number(manualActualRupees);
-    return Number.isFinite(n) ? Math.max(0, Math.round(n * 100)) : null;
-  }, [manualActualRupees]);
-
-  const openingCashPaise = useMemo(() => {
-    const n = Number(openingRupees);
-    return Number.isFinite(n) ? Math.max(0, Math.round(n * 100)) : 0;
-  }, [openingRupees]);
-
+  const actualCashPaise = parseStaffPhysicalCashPaise(actualCashRupees);
   const cashCalc = useMemo(
-    () =>
-      computeStaffDayClosePreview({
-        openingCashPaise,
-        preview,
-        denominationsPaise,
-        manualActualCashPaise,
-      }),
-    [openingCashPaise, preview, denominationsPaise, manualActualCashPaise]
+    () => computeStaffDayClosePreview({
+      openingCashPaise: Number(preview?.suggestedOpeningCashPaise || 0),
+      preview,
+      denominationsPaise: 0,
+      manualActualCashPaise: actualCashPaise,
+    }),
+    [preview, actualCashPaise]
   );
+  const cashDifference = actualCashPaise !== null && cashCalc.requiresVarianceReason;
 
   const setCount = (id: string, val: string) => setCounts((prev) => ({ ...prev, [id]: val }));
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (cashCalc.requiresVarianceReason && !varianceReason.trim()) {
+    if (getStaffCloseWindowState(scheduleReceivedAt == null ? null : stock?.closeSchedule,
+      scheduleReceivedAt == null ? 0 : performance.now() - scheduleReceivedAt) !== 'open') {
+      setError('Day Close is available from 6:30 PM IST. Refresh if the business date has changed.');
+      return;
+    }
+    if (actualCashPaise === null) {
+      setError('Enter the physical cash counted, including 0 if the drawer is empty.');
+      return;
+    }
+    if (cashDifference && !varianceReason.trim()) {
       setError('Mandatory variance reason is required when actual cash differs from expected cash.');
       return;
     }
@@ -157,12 +165,9 @@ const DayClose: React.FC = () => {
     setError(null);
     setSubmitting(true);
     try {
-      const denominations = buildDenominationsPayload(denomCounts);
       const res = await api.post('/dayclose', {
         date: dateKey,
-        openingCashPaise,
-        actualCashBalancePaise: cashCalc.actualCountedPaise,
-        ...(denominations.length > 0 ? { denominations } : {}),
+        actualCashBalancePaise: actualCashPaise,
         cashVarianceReason: varianceReason.trim() || undefined,
         enforceVarianceReason: true,
         physicalCount,
@@ -172,11 +177,10 @@ const DayClose: React.FC = () => {
         idempotencyKey: idemKey,
       });
       setSuccess(
-        `Day Close submitted cleanly for ${res.data?.dateKey || dateKey}. Expected ${formatStaffInr(cashCalc.expectedClosingPaise)}, Actual Counted ${formatStaffInr(cashCalc.actualCountedPaise)}.`
+        `Day Close submitted for ${res.data?.dateKey || dateKey}. Expected ${formatStaffInr(res.data?.expectedCashBalancePaise ?? cashCalc.expectedClosingPaise)}, Actual Counted ${formatStaffInr(actualCashPaise)}.`
       );
       setIdemKey(`dc-staff-${Date.now()}`);
-      setDenomCounts({});
-      setManualActualRupees('');
+      setActualCashRupees('');
       setVarianceReason('');
       setStaffNotes('');
       setStockReason('');
@@ -215,7 +219,7 @@ const DayClose: React.FC = () => {
             <ClipboardCheck size={24} className="text-teal-400" /> Daily Stock & Cash Closing
           </h1>
           <p className="text-zinc-400 text-sm mt-0.5">
-            Verify counter cash denominations, cash drawer movements &amp; physical stock for IST {dateKey}.
+            Verify physical stock and cash for IST {dateKey}.
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -354,6 +358,13 @@ const DayClose: React.FC = () => {
         </div>
       )}
 
+      {closeWindow !== 'open' && <div role="status" className="flex items-center gap-2 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-sm text-amber-300">
+        <Clock size={16} className="shrink-0" />
+        {closeWindow === 'waiting' ? 'Day Close opens at 6:30 PM IST. You can enter counts now.'
+          : closeWindow === 'expired' ? 'This business date has ended. Select Today to load the new date.'
+          : 'Closing schedule unavailable. Refresh to load the server time.'}
+      </div>}
+
       {!success && (
         <form onSubmit={handleSubmit} className="space-y-4">
           <DayCloseStockTable rows={rows} counts={counts} onCount={setCount} />
@@ -361,79 +372,38 @@ const DayClose: React.FC = () => {
             <textarea required value={stockReason} onChange={e => setStockReason(e.target.value)} className="mt-1 w-full rounded-xl bg-zinc-900 border border-amber-500/40 p-3 text-white" />
           </label>}
 
-          {/* Opening & Denomination Cash Count */}
-          <div className="bg-white/4 border border-white/10 rounded-2xl p-4 space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {/* One explicit physical-cash count; opening cash comes from the server. */}
+          <div className="bg-white/4 border border-white/10 rounded-2xl p-4 space-y-3">
+            <h2 className="text-sm font-bold text-white flex items-center gap-2"><Banknote size={17} className="text-teal-400" /> Cash reconciliation</h2>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end text-sm">
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">Opening Cash Float (₹)</label>
+                <p className="text-xs text-zinc-400 mb-1">Expected closing cash</p>
+                <p className="font-bold text-white py-2">{formatStaffInr(cashCalc.expectedClosingPaise)}</p>
+              </div>
+              <div>
+                <label htmlFor="day-close-actual-cash" className="block text-xs font-semibold text-zinc-300 mb-1">Actual cash counted (₹) *</label>
                 <input
+                  id="day-close-actual-cash"
                   type="number"
                   min="0"
                   step="0.01"
-                  value={openingRupees}
-                  onChange={(e) => setOpeningRupees(e.target.value)}
+                  required
+                  inputMode="decimal"
+                  value={actualCashRupees}
+                  onChange={(e) => setActualCashRupees(e.target.value)}
+                  placeholder="Enter 0 if empty"
                   className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-white font-mono"
                 />
               </div>
               <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1">
-                  Manual Physical Cash Override (Optional if using denominations)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  value={manualActualRupees}
-                  onChange={(e) => setManualActualRupees(e.target.value)}
-                  placeholder={String(cashCalc.actualCountedPaise / 100)}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-3 py-2 text-sm text-white font-mono"
-                />
-              </div>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-xs mb-2">
-                <span className="font-bold uppercase tracking-wider text-zinc-300 flex items-center gap-1.5">
-                  <Calculator size={14} className="text-teal-400" /> Note &amp; Coin Denominations
-                </span>
-                <strong className="font-mono text-teal-300">Denominations Total: {formatStaffInr(denominationsPaise)}</strong>
-              </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
-                {CASH_DENOMINATIONS.map((d) => (
-                  <div key={d.denominationPaise} className="bg-white/5 border border-white/10 rounded-xl p-2 flex items-center justify-between gap-2">
-                    <span className="font-bold text-zinc-200">{d.label}</span>
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      placeholder="0"
-                      value={denomCounts[d.denominationPaise] || ''}
-                      onChange={(e) => setDenomCounts((p) => ({ ...p, [d.denominationPaise]: e.target.value }))}
-                      className="w-16 bg-zinc-900 border border-white/15 rounded-lg px-2 py-1 text-right font-mono text-white"
-                    />
-                  </div>
-                ))}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-3 gap-3 p-3 rounded-xl bg-zinc-900 border border-white/10 text-xs">
-              <div>
-                <p className="text-zinc-400">Expected Cash</p>
-                <p className="font-bold text-white text-sm font-mono">{formatStaffInr(cashCalc.expectedClosingPaise)}</p>
-              </div>
-              <div>
-                <p className="text-zinc-400">Actual Counted</p>
-                <p className="font-bold text-white text-sm font-mono">{formatStaffInr(cashCalc.actualCountedPaise)}</p>
-              </div>
-              <div>
-                <p className="text-zinc-400">Cash Variance</p>
-                <p className={`font-bold text-sm font-mono ${cashCalc.variancePaise === 0 ? 'text-emerald-400' : 'text-amber-400'}`}>
-                  {formatStaffInr(cashCalc.variancePaise)}
+                <p className="text-xs text-zinc-400 mb-1">Cash difference</p>
+                <p className={'font-bold py-2 ' + (cashDifference ? 'text-amber-400' : 'text-emerald-400')}>
+                  {actualCashPaise === null ? '—' : formatStaffInr(cashCalc.variancePaise)}
                 </p>
               </div>
             </div>
 
-            {cashCalc.requiresVarianceReason && (
+            {cashDifference && (
               <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-1.5">
                 <label className="block text-xs font-bold text-amber-300">Mandatory Cash Variance Reason *</label>
                 <input
@@ -447,7 +417,7 @@ const DayClose: React.FC = () => {
             )}
 
             <div>
-              <label className="block text-xs font-semibold text-zinc-300 mb-1">Closing Notes</label>
+              <label className="block text-xs font-semibold text-zinc-300 mb-1">Closing Notes (optional)</label>
               <input
                 value={staffNotes}
                 onChange={(e) => setStaffNotes(e.target.value)}
@@ -459,11 +429,11 @@ const DayClose: React.FC = () => {
 
           <button
             type="submit"
-            disabled={submitting || !stock?.revision || !allCounted || (stockDifference && !stockReason.trim()) || (cashCalc.requiresVarianceReason && !varianceReason.trim())}
+            disabled={submitting || closeWindow !== 'open' || actualCashPaise === null || !stock?.revision || !allCounted || (stockDifference && !stockReason.trim()) || (cashDifference && !varianceReason.trim())}
             className="w-full flex items-center justify-center gap-2 py-3 bg-teal-600 hover:bg-teal-500 disabled:opacity-60 text-white font-bold rounded-2xl text-sm transition cursor-pointer"
           >
             {submitting && <Loader2 size={16} className="animate-spin" />}
-            {submitting ? 'Submitting…' : 'Close & Save This Date'}
+            {submitting ? 'Submitting…' : closeWindow === 'waiting' ? 'Close available at 6:30 PM IST' : closeWindow !== 'open' ? 'Refresh to close' : 'Close & Save This Date'}
           </button>
         </form>
       )}

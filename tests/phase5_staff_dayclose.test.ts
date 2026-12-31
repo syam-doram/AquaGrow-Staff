@@ -46,3 +46,33 @@ test('Staff DayClose page displays redacted Cash Counter summary and hides confi
   assert.ok(src.includes('enforceVarianceReason: true'));
   assert.equal(/supplierOutstanding|bankBalance|profitMargin|wholesaleRate/i.test(src), false);
 });
+
+test('Staff closing uses server schedule, opens automatically at 6:30 PM and expires at midnight', async () => {
+  const { getStaffCloseWindowState } = await import('../src/utils/dayCloseHelpers.ts');
+  const schedule = {
+    serverNowMs: Date.parse('2026-12-31T12:59:59.000Z'),
+    opensAtMs: Date.parse('2026-12-31T13:00:00Z'),
+    closesAtMs: Date.parse('2026-12-31T18:30:00Z'),
+    historicalCorrection: false,
+  };
+  assert.equal(getStaffCloseWindowState(undefined, 0), 'unavailable');
+  assert.equal(getStaffCloseWindowState(schedule, 999), 'waiting');
+  assert.equal(getStaffCloseWindowState(schedule, 1000), 'open');
+  assert.equal(getStaffCloseWindowState(schedule, schedule.closesAtMs - schedule.serverNowMs), 'expired');
+  assert.equal(getStaffCloseWindowState({ ...schedule, historicalCorrection: true }, 0), 'open');
+});
+
+test('Actual cash must be explicitly entered, including an empty drawer, and is parsed as integer paise', async () => {
+  const { parseStaffPhysicalCashPaise } = await import('../src/utils/dayCloseHelpers.ts');
+  assert.equal(parseStaffPhysicalCashPaise(''), null);
+  assert.equal(parseStaffPhysicalCashPaise('0'), 0);
+  assert.equal(parseStaffPhysicalCashPaise('123.45'), 12345);
+  assert.equal(parseStaffPhysicalCashPaise('-5'), null);
+  assert.equal(parseStaffPhysicalCashPaise('3.001'), null);
+  assert.equal(parseStaffPhysicalCashPaise('NaN'), null);
+  const src = fs.readFileSync(path.resolve(process.cwd(), 'src/pages/DayClose.tsx'), 'utf8');
+  assert.ok(src.includes("closeWindow !== 'open' || actualCashPaise === null"));
+  assert.ok(src.includes('actualCashBalancePaise: actualCashPaise'));
+  assert.equal(src.includes('Opening Cash Float (₹)'), false);
+  assert.equal(src.includes('Note &amp; Coin Denominations'), false);
+});
