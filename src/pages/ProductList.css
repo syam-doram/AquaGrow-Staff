@@ -1,0 +1,48 @@
+.price-catalogue{--price-ink:#183149;--price-muted:#5f7284;--price-border:#dbe5ec;--price-teal:#087f76;color:var(--price-ink);display:flex;flex-direction:column;gap:18px;min-width:0}
+.price-page-header{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap}
+.price-page-header h1{display:flex;align-items:center;gap:10px;margin:0;color:var(--price-ink)}
+.price-page-header h1 svg{color:var(--price-teal);flex-shrink:0}.price-page-header p{color:var(--price-muted);margin:5px 0 0;font-size:14px}
+.price-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.price-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:9px 13px;font-weight:650;font-size:13px;border:1px solid #cbd8e3;border-radius:9px;background:white;color:#263f55;cursor:pointer}
+.price-btn:hover{background:#f0f7f8;border-color:#7eb5ae}.price-btn:disabled{opacity:.6;cursor:not-allowed}.price-btn-primary{background:#087f76;color:#fff;border-color:#087f76}.price-btn-primary:hover{background:#06665f;color:white}
+.price-overview{display:grid;grid-template-columns:repeat(3,minmax(105px,1fr)) minmax(250px,2fr);gap:12px}
+.price-overview>div,.price-overview>p{margin:0;border:1px solid var(--price-border);border-radius:12px;background:#fff;padding:14px 16px;min-width:0}
+.price-overview>div{display:flex;flex-direction:column;gap:4px}.price-overview>div>span{font-size:12px;color:var(--price-muted);font-weight:600}.price-overview>div>strong{font-size:26px;line-height:1.15;font-variant-numeric:tabular-nums}
+.price-overview>p{background:#e9f5f3;border-color:#c8e4df;display:flex;gap:11px;align-items:center;font-size:12px;line-height:1.4;color:#275e5a}
+.price-overview>p svg{flex-shrink:0;color:#087f76}.price-overview>p b{display:block;font-size:13px;color:#164e48;margin-bottom:3px}
+.price-toolbar{display:flex;flex-wrap:wrap;gap:10px;padding:12px;background:#fff;border:1px solid var(--price-border);border-radius:12px;align-items:center}
+.price-search{display:flex;align-items:center;gap:8px;padding:0 12px;border:1px solid #cbd7e3;border-radius:8px;min-width:min(100%,220px);flex:1 1 280px;color:#637888;background:#fff}
+.price-search input{width:100%;min-width:0;background:transparent;border:0;outline:none;padding:8px 0;color:var(--price-ink)}
+.price-search:focus-within{border-color:#087f76;box-shadow:0 0 0 2px #087f761f}
+.price-toolbar select{border:1px solid #cbd7e3;border-radius:8px;min-height:42px;padding:7px 10px;background:#fff;color:var(--price-ink);max-width:100%;min-width:145px}
+.price-stock-filter{display:flex;gap:8px;align-items:center;padding:8px 5px;white-space:nowrap;font-size:13px;color:#43596e}.price-stock-filter input{accent-color:#087f76}
+.price-results{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;color:var(--price-muted);font-size:12px}
+.price-results>span:first-child{font-weight:650;color:#3d5266}
+.price-product-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,335px),1fr));gap:14px;align-items:start}
+.price-card{min-width:0;border:1px solid var(--price-border);border-radius:14px;background:white;box-shadow:0 2px 8px #193c5710;overflow:hidden;padding:15px;display:flex;flex-direction:column;gap:12px}
+.price-card:hover{border-color:#bfdad8;box-shadow:0 4px 14px #193c5714}
+.price-card-header{display:flex;align-items:flex-start;gap:10px;flex-wrap:wrap}.price-card-icon{flex-shrink:0;display:grid;place-items:center;width:39px;height:39px;border-radius:10px;background:#e7f4f2;color:#087f76}
+.price-card-heading{flex:1 1 120px;min-width:0}.price-card-heading h2{font-size:16px;line-height:1.3;margin:0;font-weight:750;overflow-wrap:anywhere;color:var(--price-ink)}.price-card-heading p{font-size:12px;color:var(--price-muted);margin:3px 0 0;overflow-wrap:anywhere}
+.price-stock-badge{font-size:10.5px;padding:4px 8px;border-radius:6px;font-weight:700;white-space:nowrap;line-height:1.5}.price-stock-ok{background:#e3f4e9;color:#226347}.price-stock-empty{background:#edf1f5;color:#606e7c}
+.price-pack-line{display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;font-size:11px;color:var(--price-muted);overflow-wrap:anywhere}.price-pack-line>span:first-child{font-weight:650;color:#334e64}
+.price-current{display:flex;flex-direction:column;gap:8px}
+.price-rate-variant{display:flex;flex-direction:column;gap:7px}.price-rate-variant+.price-rate-variant{border-top:1px solid var(--price-border);padding-top:10px}
+.price-batch-label{font-size:11px;line-height:1.4;color:#596e81;overflow-wrap:anywhere}
+.price-tax-line{display:flex;justify-content:space-between;gap:7px;font-size:12px;color:#566c80}.price-tax-line strong{font-weight:700;color:#2b4356}
+.price-two-rates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.price-two-rates>div{padding:9px 10px;border:1px solid;border-radius:9px;display:flex;flex-direction:column;gap:3px;min-width:0}
+.price-two-rates>div>span{font-size:11px;font-weight:600}.price-two-rates>div>strong{font-size:clamp(15px,1.15vw,20px);line-height:1.25;font-weight:750;letter-spacing:-.015em;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.price-two-rates .price-cash{background:#eaf7f2;border-color:#d0ebdc;color:#16644c}.price-two-rates .price-credit{background:#fff5e5;border-color:#f1e1c8;color:#86551c}
+.price-no-rate{padding:12px;background:#f1f5f7;border-radius:8px;color:#526477;display:flex;flex-direction:column;gap:4px;font-size:12px}
+.price-review{display:flex;align-items:center;gap:6px;font-size:11px;color:#94601e}.price-review svg{flex-shrink:0}
+.price-batch-details{border-top:1px solid var(--price-border);padding-top:10px;font-size:12px}
+.price-batch-details summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;color:#587083;font-weight:600}
+.price-batch-details summary::-webkit-details-marker{display:none}.price-batch-details summary>span:last-child{display:flex;align-items:center;gap:4px;color:#08756d}.price-batch-details[open] summary svg{transform:rotate(180deg)}
+.price-batch-list{display:flex;flex-direction:column;gap:8px;margin-top:10px}.price-batch-record{background:#f6f8fb;border:1px solid #e0e8ef;border-radius:8px;padding:10px;overflow-wrap:anywhere}
+.price-batch-top{display:flex;justify-content:space-between;gap:6px;align-items:center;flex-wrap:wrap}.price-approved{font-size:11px;color:#167259}.price-review-text{font-size:11px;color:#9a5d11}
+.price-batch-record small{display:block;color:var(--price-muted);margin-top:4px}.price-batch-record dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0 0}.price-batch-record dt{font-size:11px;color:var(--price-muted)}.price-batch-record dd{margin:2px 0 0;font-weight:600;color:#263f55}
+.price-usage{margin-top:12px;color:#4d6479;font-size:12px}.price-usage h3{font-size:13px;color:#263f55;margin:0 0 4px}.price-usage p{margin:3px 0;overflow-wrap:anywhere}
+.price-error{display:flex;align-items:center;gap:8px;color:#a42c3a;border:1px solid #efc8ce;background:#fff1f2;padding:12px;border-radius:9px;font-size:13px}
+.price-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;padding:42px 12px;border:1px dashed #cad8e2;background:white;border-radius:12px;color:#5c7184;text-align:center}.price-empty b{color:var(--price-ink)}
+@media(max-width:1250px){.price-overview{grid-template-columns:repeat(3,minmax(0,1fr))}.price-overview>p{grid-column:1/-1}}
+@media(max-width:600px){.price-page-header{align-items:flex-start}.price-actions{width:100%}.price-btn{flex:1;font-size:12px;padding:8px}.price-btn-primary{flex-basis:100%}.price-overview{gap:7px}.price-overview>div{padding:11px 9px}.price-overview>div>strong{font-size:22px}.price-overview>div>span{font-size:11px}.price-toolbar select{min-width:0;flex:1}.price-search{flex-basis:100%}.price-card{padding:13px}}
