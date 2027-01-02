@@ -98,6 +98,8 @@ interface WhatsAppDeliveryState {
   canRetrySafely?: boolean;
   pdfGenerated?: boolean;
   pdfIncluded?: boolean;
+  templateName?: string;
+  templateLanguage?: string;
   duplicatePrevented?: boolean;
   sentAt?: string;
   deliveredAt?: string;
@@ -621,6 +623,10 @@ export const InvoiceReceiptModal: React.FC<Props> = ({ invoiceId, initialDeliver
                   </span>
                 </div>
 
+                {delivery?.templateName && (
+                  <p className="text-zinc-300">Template: {delivery.templateName === 'kakatiya_credit_invoice_utility' ? 'Credit Bill (Telugu)' : delivery.templateName === 'kakatiya_invoice_pdf_utility' && delivery.templateLanguage === 'te' ? 'Cash / UPI Bill (Telugu)' : delivery.templateName}</p>
+                )}
+                {delivery?.status === 'disabled_by_admin' && <p className="text-amber-300">Automatic sending is disabled. Ask Admin to enable invoice auto-send.</p>}
                 {waMeta.isAmbiguousLocked && (
                   <p className="text-amber-300 bg-amber-500/10 border border-amber-500/20 rounded-lg px-2.5 py-1.5">
                     Previous send outcome was uncertain (timeout/5xx). Automatic retry is locked to prevent duplicate invoice delivery — ask Admin to verify in WhatsApp Management.
