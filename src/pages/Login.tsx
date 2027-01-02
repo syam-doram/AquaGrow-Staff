@@ -7,7 +7,7 @@ import FirebaseOtpPanel, { type ErpOtpChallenge } from '../components/FirebaseOt
 import './login-aqua.css';
 
 const Login: React.FC = () => {
-  const { login, verifyOtp } = useAuth();
+  const { login, verifyOtp, sendEmailOtp } = useAuth();
   const [challenge, setChallenge] = useState<ErpOtpChallenge | null>(null);
   const { lang, setLang, t } = useStaffI18n();
   const navigate = useNavigate();
@@ -73,7 +73,7 @@ const Login: React.FC = () => {
           {error && <div className="login-error" role="alert"><AlertCircle size={16} /><span>{error}</span></div>}
 
           {challenge ? <div className="login-otp"><FirebaseOtpPanel challenge={challenge} cancel={() => setChallenge(null)}
-            verify={async (id, token) => { await verifyOtp(id, token); navigate('/'); }} /></div> :
+            sendEmail={sendEmailOtp} verify={async (id, token, method) => { await verifyOtp(id, token, method); navigate('/'); }} /></div> :
             <form onSubmit={handleSubmit} className="login-form">
               <div>
                 <label className="login-label" htmlFor="staff-email">{te ? 'ఇమెయిల్' : 'Email address'}</label>

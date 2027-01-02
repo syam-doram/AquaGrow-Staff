@@ -17,13 +17,14 @@ interface AuthContextValue {
   user: StaffUser | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<ErpOtpChallenge | null>;
-  verifyOtp: (challengeId: string, firebaseToken: string) => Promise<void>;
+  verifyOtp: (challengeId: string, proof: string, method?: 'sms' | 'email') => Promise<void>;
+  sendEmailOtp: (challengeId: string) => Promise<void>;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextValue>({
   user: null, loading: true,
-  login: async () => null, verifyOtp: async () => {}, logout: () => {},
+  login: async () => null, verifyOtp: async () => {}, sendEmailOtp: async () => {}, logout: () => {},
 });
 
 export const useAuth = () => useContext(AuthContext);
@@ -61,8 +62,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (data?.otp_required) return data as ErpOtpChallenge;
     acceptLogin(data); return null;
   };
-  const verifyOtp = async (challengeId: string, firebaseToken: string) => {
-    const { data } = await api.post('/auth/erp/verify-otp', { challenge_id: challengeId, firebase_token: firebaseToken });
+  const sendEmailOtp = async (challengeId: string) => { await api.post('/auth/erp/send-email-otp', { challenge_id: challengeId }); };
+  const verifyOtp = async (challengeId: string, proof: string, method: 'sms' | 'email' = 'sms') => {
+    const { data } = await api.post('/auth/erp/verify-otp', { challenge_id: challengeId,
+      ...(method === 'email' ? { method, email_code: proof } : { firebase_token: proof }) });
     acceptLogin(data);
   };
   const expire = useCallback(() => { clearToken(); setUser(null); }, []);
@@ -82,7 +85,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, login, verifyOtp, logout }}>
+    <AuthContext.Provider value={{ user, loading, login, verifyOtp, sendEmailOtp, logout }}>
       {children}
       {user && remaining !== null && <div role="alert" className="fixed bottom-4 right-4 z-[9999] max-w-sm rounded-xl bg-amber-950 p-4 text-white shadow-xl">
         <p>Session expires in {Math.max(0, Math.ceil(remaining / 60000))} minute(s). Save your work.</p>
